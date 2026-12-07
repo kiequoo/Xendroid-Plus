@@ -563,11 +563,15 @@ target_include_directories(xxhash PUBLIC xxhash)
 # ==============================================================================
 # lz4 (BSD-2-Clause, v1.10.0)
 # ==============================================================================
-add_library(lz4 STATIC
+# Named xe-lz4 (not lz4) to avoid shadowing the "lz4" system library name that
+# SDL3's prebuilt cmake targets record in their INTERFACE_LINK_LIBRARIES.  If
+# the target were named "lz4", wxWidgets config.cmake would resolve it to this
+# cmake target during its dependency walk and fail with a CMP0026 LOCATION error.
+add_library(xe-lz4 STATIC
   lz4/lz4.c
   lz4/lz4.h
 )
-target_include_directories(lz4 PUBLIC lz4)
+target_include_directories(xe-lz4 PUBLIC lz4)
 
 # ==============================================================================
 # zstd
@@ -1274,14 +1278,7 @@ if(NOT CMAKE_SYSTEM_NAME STREQUAL "Android")
     set(wxUSE_LIBJPEG OFF CACHE BOOL "" FORCE)
     set(wxUSE_LIBWEBP OFF CACHE BOOL "" FORCE)
     set(wxUSE_NANOSVG OFF CACHE BOOL "" FORCE)
-    # wxWidgets config.cmake uses get_target_property(... LOCATION) on all
-    # project targets — this is forbidden under CMake policy CMP0026 (NEW) for
-    # non-imported targets such as the bundled `lz4` STATIC library added above.
-    # Allow the OLD behaviour while wxWidgets configures; restore afterwards.
-    cmake_policy(PUSH)
-    cmake_policy(SET CMP0026 OLD)
     add_subdirectory(wxWidgets)
-    cmake_policy(POP)
     if(WIN32)
       # Generic file dialog (not built by default on MSW) — used as a Wine
       # fallback in file_picker_wx.cc since the native Win32 dialog stalls

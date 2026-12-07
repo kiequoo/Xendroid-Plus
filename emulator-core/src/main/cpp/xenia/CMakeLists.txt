@@ -403,7 +403,7 @@ else()
     link_directories(${GTK3_LIBRARY_DIRS})
     add_compile_options(${GTK3_CFLAGS_OTHER})
 
-    link_libraries(stdc++fs dl lz4 m pthread rt)
+    link_libraries(stdc++fs dl xe-lz4 m pthread rt)
 
     # Link group so executables resolve circular static-lib deps.
     set(CMAKE_EXE_LINKER_FLAGS "${CMAKE_EXE_LINKER_FLAGS} -Wl,--start-group")
