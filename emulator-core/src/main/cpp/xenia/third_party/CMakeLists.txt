@@ -563,15 +563,11 @@ target_include_directories(xxhash PUBLIC xxhash)
 # ==============================================================================
 # lz4 (BSD-2-Clause, v1.10.0)
 # ==============================================================================
-# Named xe-lz4 (not lz4) to avoid shadowing the "lz4" system library name that
-# SDL3's prebuilt cmake targets record in their INTERFACE_LINK_LIBRARIES.  If
-# the target were named "lz4", wxWidgets config.cmake would resolve it to this
-# cmake target during its dependency walk and fail with a CMP0026 LOCATION error.
-add_library(xe-lz4 STATIC
+add_library(lz4 STATIC
   lz4/lz4.c
   lz4/lz4.h
 )
-target_include_directories(xe-lz4 PUBLIC lz4)
+target_include_directories(lz4 PUBLIC lz4)
 
 # ==============================================================================
 # zstd
