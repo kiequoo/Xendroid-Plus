@@ -14,6 +14,21 @@
 export PATH="$HOME/.cargo/bin:$PATH"
 XENIA360_BUILD_CACHE="${XDG_CACHE_HOME:-$HOME/.cache}/xenia360-build"
 
+# TheGamesDB API key for release builds (embedded at compile time, see
+# src/library/metadata.rs). Kept out of the repository: set
+# XENIA360_TGDB_KEY yourself, or put the key in this private file.
+if [[ -z "${XENIA360_TGDB_KEY:-}" ]]; then
+    _tgdb_key_file="${XDG_CONFIG_HOME:-$HOME/.config}/xenia360-build/tgdb-key"
+    if [[ -r "$_tgdb_key_file" ]]; then
+        XENIA360_TGDB_KEY="$(tr -d '[:space:]' < "$_tgdb_key_file")"
+        export XENIA360_TGDB_KEY
+        echo "==> TheGamesDB key: embedded from $_tgdb_key_file"
+    else
+        echo "==> TheGamesDB key: none (HD art from TheGamesDB disabled in this build)"
+    fi
+    unset _tgdb_key_file
+fi
+
 xenia360_fontconfig_env() {
     if pkg-config --exists fontconfig 2>/dev/null; then
         echo "==> Using the system Fontconfig development files"

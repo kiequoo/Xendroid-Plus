@@ -2,6 +2,17 @@
 
 > Newest entries first. Every agent session must append here.
 
+## 2026-12-13 — 0.1.2: Xenia360's own TheGamesDB key
+
+- The user received a TheGamesDB **public** key for Xenia360. Public keys
+  count the 1000 calls/month per user IP (checked: the response reports
+  `remaining_monthly_allowance`), so one embedded key serves every user.
+- The key lives outside the repo in ~/.config/xenia360-build/tgdb-key (0600).
+  linux-build-env.sh exports it as XENIA360_TGDB_KEY when unset, so
+  package-linux.sh / package-windows.sh embed it; builds without it print
+  that TheGamesDB is disabled. Never commit the key.
+- Live test `live_thegamesdb_search_and_boxart` passes with it.
+
 ## 2026-12-13 — Moved to the xenia-360 GitHub organization
 
 - User wants no username in any address and no paid domain; the name

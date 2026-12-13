@@ -859,7 +859,7 @@ mod tests {
         assert_eq!(clean_game_title("  Halo (ARC)  "), "Halo");
     }
 
-    /// Live check: TheGamesDB search (ES-DE shared key, Xbox 360 platform)
+    /// Live check (needs XENIA360_TGDB_KEY): TheGamesDB search (Xbox 360 platform)
     /// resolves a title and the public CDN serves its original boxart.
     #[test]
     #[ignore]
