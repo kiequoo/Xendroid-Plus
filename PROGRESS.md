@@ -2,6 +2,18 @@
 
 > Newest entries first. Every agent session must append here.
 
+## 2026-12-13 — Moved to the xenia-360 GitHub organization
+
+- User wants no username in any address and no paid domain; the name
+  `xenia360` belongs to an unrelated active account, so the free org is
+  `xenia-360`. Repos: xenia-360/Xenia360, xenia-360/xenia360-patches
+  (transferred; GitHub redirects the old jaylex32 URLs).
+- Website moved out of docs/ into its own repo xenia-360/xenia-360.github.io
+  (local ../xenia-360.github.io), served at https://xenia-360.github.io.
+  README screenshots load from the site.
+- `XENIA360_PATCH_REPO` = "xenia-360/xenia360-patches" (0.1.0 builds still
+  reach the old path through GitHub's redirect).
+
 ## 2026-12-13 — v0.1.0 public release prep (GitHub, website, Windows build)
 
 - User decisions: open source under GPL-3.0-or-later (LICENSE added); first

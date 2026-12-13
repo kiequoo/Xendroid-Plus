@@ -8,14 +8,14 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/jaylex32/Xenia360/releases/latest"><b>Download</b></a> ·
-  <a href="https://xenia360.app">Website</a> ·
-  <a href="https://github.com/jaylex32/xenia360-patches">Xenia360 Patches</a> ·
+  <a href="https://github.com/xenia-360/Xenia360/releases/latest"><b>Download</b></a> ·
+  <a href="https://xenia-360.github.io">Website</a> ·
+  <a href="https://github.com/xenia-360/xenia360-patches">Xenia360 Patches</a> ·
   <a href="https://buymeacoffee.com/jayross">Support the project ☕</a>
 </p>
 
 <p align="center">
-  <img src="docs/screenshots/home.webp" alt="The Xenia360 home screen" width="900">
+  <img src="https://xenia-360.github.io/screenshots/home.webp" alt="The Xenia360 home screen" width="900">
 </p>
 
 ## What it is
@@ -53,7 +53,7 @@ emulator is downloaded from its official release page when you ask for it.
 - Global and per-game emulator settings, including resolution scale, without touching your own
   Xenia config files.
 - Game patches from the Xenia Canary patch collection **and** the
-  [Xenia360 patch catalog](https://github.com/jaylex32/xenia360-patches), enabled per game from the
+  [Xenia360 patch catalog](https://github.com/xenia-360/xenia360-patches), enabled per game from the
   game page.
 - Title updates, offline gamer profiles, an achievements viewer, and save / profile backups.
 - Hides itself while you play and comes back when the game closes, with the same game selected.
@@ -69,14 +69,14 @@ emulator is downloaded from its official release page when you ask for it.
 
 | | |
 |---|---|
-| ![My Games carousel](docs/screenshots/games.webp) | ![Grid view](docs/screenshots/grid.webp) |
-| ![Game page](docs/screenshots/details.webp) | ![Achievements](docs/screenshots/achievements.webp) |
-| ![Patches](docs/screenshots/patches.webp) | ![Xenia settings](docs/screenshots/xsettings.webp) |
-| ![The guide](docs/screenshots/guide.webp) | ![Gamer pictures](docs/screenshots/gamerpic.webp) |
+| ![My Games carousel](https://xenia-360.github.io/screenshots/games.webp) | ![Grid view](https://xenia-360.github.io/screenshots/grid.webp) |
+| ![Game page](https://xenia-360.github.io/screenshots/details.webp) | ![Achievements](https://xenia-360.github.io/screenshots/achievements.webp) |
+| ![Patches](https://xenia-360.github.io/screenshots/patches.webp) | ![Xenia settings](https://xenia-360.github.io/screenshots/xsettings.webp) |
+| ![The guide](https://xenia-360.github.io/screenshots/guide.webp) | ![Gamer pictures](https://xenia-360.github.io/screenshots/gamerpic.webp) |
 
 ## Download and install
 
-Get the latest version from the [Releases page](https://github.com/jaylex32/Xenia360/releases/latest).
+Get the latest version from the [Releases page](https://github.com/xenia-360/Xenia360/releases/latest).
 
 **Linux (x86_64)**: download `xenia360-<version>-linux-x86_64.tar.gz`, unpack it and run
 `./install.sh`. Xenia360 then appears in your application menu. You can also run `./xenia360`
@@ -84,7 +84,7 @@ straight from the folder. Tested on KDE Plasma (Wayland) and Bazzite.
 
 **Windows 10 / 11 (x64), preview**: download `xenia360-<version>-windows-x86_64.zip`, unpack it
 anywhere and run `xenia360.exe`. The Windows build is new and has not been through a full test pass
-yet, so please [report anything that misbehaves](https://github.com/jaylex32/Xenia360/issues).
+yet, so please [report anything that misbehaves](https://github.com/xenia-360/Xenia360/issues).
 
 On first start, open **Settings** to add your game folders and install Xenia Canary or Edge.
 
@@ -96,7 +96,7 @@ Your library, artwork cache and settings are stored in `~/.local/share/xenia360`
 You need a stable Rust toolchain (edition 2024).
 
 ```sh
-git clone https://github.com/jaylex32/Xenia360
+git clone https://github.com/xenia-360/Xenia360
 cd Xenia360
 cargo build --release          # binary at target/release/xenia360
 ```

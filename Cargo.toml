@@ -1,11 +1,11 @@
 [package]
 name = "xenia360"
-version = "0.1.0"
+version = "0.1.1"
 edition = "2024"
 description = "An Xbox 360-style console dashboard for the Xenia emulator"
 license = "GPL-3.0-or-later"
-repository = "https://github.com/jaylex32/Xenia360"
-homepage = "https://jaylex32.github.io/Xenia360/"
+repository = "https://github.com/xenia-360/Xenia360"
+homepage = "https://xenia-360.github.io"
 
 [dependencies]
 reqwest = { version = "0.13.5", default-features = false, features = ["json", "rustls", "gzip", "blocking"] }

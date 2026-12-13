@@ -250,7 +250,7 @@ pub enum CatalogSource {
 /// Xenia360's patch repository ("owner/name"), served the same way as the
 /// Canary catalog (branch `main`, files in `patches/`). While it can't be
 /// reached the Canary catalog still lists (see `fetch_list`).
-pub const XENIA360_PATCH_REPO: Option<&str> = Some("jaylex32/xenia360-patches");
+pub const XENIA360_PATCH_REPO: Option<&str> = Some("xenia-360/xenia360-patches");
 
 impl CatalogSource {
     pub const ALL: [CatalogSource; 2] = [CatalogSource::Canary, CatalogSource::Xenia360];
