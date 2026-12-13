@@ -55,7 +55,12 @@ pub const APU_VALUES: &[&str] = if cfg!(windows) {
 };
 
 /// Frame-limit values offered by the UI (0 = Xenia default, unlimited).
-pub const FRAMERATE_LIMITS: [u64; 2] = [30, 60];
+/// Xenia's frame limiter also paces the guest vblank interrupt
+/// (gpu/graphics_system.cc: 1000 / framerate_limit ms while vsync is on), so
+/// 120 / 144 raise the display rate a game sees. Only games patched to wait one
+/// vblank per frame (e.g. a "60 FPS" patch) render faster; others keep their
+/// own pace or may speed up.
+pub const FRAMERATE_LIMITS: [u64; 4] = [30, 60, 120, 144];
 
 /// Settings-page groups, in tab order.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -409,7 +414,7 @@ pub fn setting_info(id: SettingId) -> SettingInfo {
         SettingId::ResScale => info("Upscale", Category::Graphics, Support::Both,
             "Renders at 2×, 3× or 4× the native resolution. Needs a strong GPU; some effects can break."),
         SettingId::FrameLimit => info("Frame limit", Category::Graphics, Support::Both,
-            "Caps the frame rate. Unlimited still holds 60 fps while VSync is on."),
+            "Caps the frame rate. Unlimited still holds 60 fps while VSync is on. 120 and 144 are for games with a 60 FPS patch; other games can run too fast."),
         SettingId::Fullscreen => info("Fullscreen", Category::Display, Support::Both,
             "Starts games fullscreen. F11 switches while playing."),
         SettingId::Vsync => info("VSync", Category::Display, Support::Both,
@@ -1110,6 +1115,10 @@ mod tests {
         assert_eq!(o.framerate_limit, Some(30));
         o.cycle_framerate_limit();
         assert_eq!(o.framerate_limit, Some(60));
+        o.cycle_framerate_limit();
+        assert_eq!(o.framerate_limit, Some(120));
+        o.cycle_framerate_limit();
+        assert_eq!(o.framerate_limit, Some(144));
         o.cycle_framerate_limit();
         assert_eq!(o.framerate_limit, None);
 

@@ -2,6 +2,37 @@
 
 > Newest entries first. Every agent session must append here.
 
+## 2026-12-13 — 0.1.3: 120 / 144 fps frame limits; patch workflow published
+
+- Frame limit now offers 30 / 60 / 120 / 144. Xenia's frame limiter thread
+  paces the guest vblank (1000 / framerate_limit ms with vsync on,
+  gpu/graphics_system.cc), so a game patched to wait one vblank per frame
+  (DS2 "60 FPS") runs at 120 with Frame limit 120. No new game patch needed.
+- DS2 frame limiter detail: setter 0x82910568 stores the interval; 0 skips
+  the wait (cmpwi r3,0; beq) = uncapped.
+- xenia360-patches now has WORKFLOW.md, AGENTS.md and tools/ (x360patch.py,
+  xmem.py, tutool) so the user's local AI can keep building the catalog.
+- DS2 published: Invincibility, Infinite Stasis, Infinite Air (tested).
+  One-Hit Kills built (cave 0x82B088F0), waiting for the user's test.
+  Not done: credits, nodes, unlimited items, vignette/bloom/DOF, FOV.
+
+## 2026-12-13 — Dead Space 2: Invincibility, Infinite Stasis, Infinite Air (testing)
+
+Found with REA (Ghidra) on an ELF-wrapped copy of the TU image (see memory
+note rea-xbox360-decompile). Installed enabled in the user's patch file; not
+pushed until tested. Disable Motion Blur / Skip Intro Logos were confirmed
+and pushed.
+- HealthComponent: flags byte +0xC4, max health +0xE4, health +0xE8, ratio
+  +0xEC, stasis energy +0xF0 / max +0xF4. SetHealth 0x8279DB80 (vtable slot
+  +0x20), ApplyDamage 0x8278E978, AddStasis 0x82770700, SpendStasis
+  0x82770768. Player's component: GetComponent(GetPlayerEntity(0) 0x8245E688,
+  type byte 0x82D9A806) via 0x82547E38 (as Lua GetPlayerHealth 0x82782E20).
+- Invincibility: SetHealth hook -> code cave 0x82B08860 (34 instructions,
+  scratch godcave.py); keeps current health when the player's would drop.
+- Infinite Stasis: SpendStasis -> blr. Infinite Air: PlayerAir update
+  0x825CF2B8, store at 0x825CF324 -> nop.
+- Free reload adds nothing over Infinite Ammo (same 0x3DC bit 22 checks).
+
 ## 2026-12-13 — 0.1.2: Xenia360's own TheGamesDB key
 
 - The user received a TheGamesDB **public** key for Xenia360. Public keys
