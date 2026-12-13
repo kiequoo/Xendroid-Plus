@@ -1,0 +1,33 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256">
+<!-- Xenia360 gamer picture "crown" - original artwork -->
+<defs>
+  <linearGradient id="bg" x1="0" y1="0" x2="0.35" y2="1">
+    <stop offset="0" stop-color="#9e1b2c"/>
+    <stop offset="1" stop-color="#2c050b"/>
+  </linearGradient>
+  <radialGradient id="halo" cx="128" cy="132" r="118" gradientUnits="userSpaceOnUse">
+    <stop offset="0" stop-color="#ffd36b" stop-opacity=".30"/>
+    <stop offset="1" stop-color="#ffd36b" stop-opacity="0"/>
+  </radialGradient>
+  <linearGradient id="sheen" x1="0" y1="0" x2="0" y2="1">
+    <stop offset="0" stop-color="#ffffff" stop-opacity=".28"/>
+    <stop offset="1" stop-color="#ffffff" stop-opacity="0"/>
+  </linearGradient>
+  <radialGradient id="vignette" cx="128" cy="128" r="190" gradientUnits="userSpaceOnUse">
+    <stop offset=".6" stop-color="#000000" stop-opacity="0"/>
+    <stop offset="1" stop-color="#000000" stop-opacity=".45"/>
+  </radialGradient>
+</defs>
+<rect width="256" height="256" fill="url(#bg)"/>
+<rect width="256" height="256" fill="url(#halo)"/>
+
+  <path d="M46 182L34 88L88 132L128 62L168 132L222 88L210 182Z" fill="#ffc53d" stroke="#fff0b5" stroke-width="6" stroke-linejoin="round"/>
+  <rect x="44" y="180" width="168" height="26" rx="6" fill="#e6a315" stroke="#fff0b5" stroke-width="5"/>
+  <circle cx="128" cy="150" r="13" fill="#2fbf71" stroke="#ffffff" stroke-width="3"/>
+  <circle cx="84" cy="160" r="9" fill="#3a8ef0" stroke="#ffffff" stroke-width="3"/>
+  <circle cx="172" cy="160" r="9" fill="#3a8ef0" stroke="#ffffff" stroke-width="3"/>
+  <circle cx="34" cy="88" r="8" fill="#ffe27a"/><circle cx="128" cy="62" r="9" fill="#ffe27a"/><circle cx="222" cy="88" r="8" fill="#ffe27a"/>
+
+<rect width="256" height="256" fill="url(#vignette)"/>
+<path d="M0 0H256V92C180 120 80 118 0 104Z" fill="url(#sheen)"/>
+</svg>

@@ -1,0 +1,126 @@
+// Xenia360 design tokens — Xbox 360 NXE inspired palette.
+// All UI colors/typography flow through here; no ad-hoc colors elsewhere.
+//
+// Two themes: Dark (default) and Silver (the brighter NXE look). Rust sets
+// `silver` from the saved setting; every token below follows it.
+
+export global nxe-theme {
+    in-out property <bool> silver: false;
+
+    // Page background tones
+    out property <color> bg-deep: silver ? #e8ede9 : #070b09;
+    out property <color> bg-mid: silver ? #dfe6df : #0d1512;
+    out property <color> bg-deep-alt: silver ? #dde5de : #0a1a10;
+    out property <color> bg-panel: silver ? #f6f8f6 : #14201a;
+    out property <color> bg-panel-strong: silver ? #ffffff : #1c2b23;
+
+    // Xbox 360 signature greens
+    out property <color> green: silver ? #3f8a1a : #6cae1e;
+    out property <color> green-bright: silver ? #4a9a1c : #97d43f;
+    out property <color> green-dim: silver ? #a9c79a : #3c5a20;
+    out property <color> green-label: silver ? #3a6b24 : #a4be87;
+    out property <color> green-glow: #6cae1e40;
+    out property <color> green-faint: silver ? #6cae1e26 : #6cae1e22;
+    out property <color> wallpaper-mid: silver ? #d3e0d3 : #13291c;
+    out property <color> wallpaper-body: silver ? #8fc46a55 : #43892355;
+    out property <color> wallpaper-fold: silver ? #a9d38555 : #69a83955;
+    out property <color> wallpaper-edge: silver ? #7fb35a55 : #8bb37745;
+    out property <color> wallpaper-line: silver ? #5f9a3a80 : #bed29486;
+
+    // Silver / white chrome
+    out property <color> silver-tone: silver ? #2b352e : #d9dfdc;
+    out property <color> silver-dim: silver ? #6b776f : #8a938f;
+
+    // Text
+    out property <color> text-primary: silver ? #17211a : #f2f5f3;
+    out property <color> text-secondary: silver ? #3e4b42 : #c3ccc6;
+    out property <color> text-muted: silver ? #56635a : #9ca9a0;
+
+    // Semantic
+    out property <color> star: silver ? #4a9a1c : #7fc93e;
+    out property <color> danger: silver ? #b8392b : #d4553f;
+
+    // Overlays and surfaces
+    out property <color> scrim: silver ? #1a221d88 : #000000aa;
+    out property <color> scrim-soft: silver ? #1a221d44 : #00000055;
+    out property <color> synopsis-panel: silver ? #ffffffb3 : #070b09b3;
+    out property <color> header-sheen: silver ? #ffffff55 : #ffffff0f;
+
+    // Backdrop shading over game artwork (strong → clear)
+    out property <color> art-scrim-strong: silver ? #f0f3efef : #050907eb;
+    out property <color> art-scrim-mid: silver ? #f0f3efb3 : #0509078c;
+    out property <color> art-scrim-clear: silver ? #f0f3ef40 : #0509071a;
+    out property <float> art-opacity: silver ? 0.6 : 0.95;
+    out property <float> ribbon-opacity: silver ? 0.8 : 0.6;
+
+    // Focus glow around the selected cover
+    out property <color> glow: #8ed14b;
+    out property <color> glow-shadow: #8ed14b8c;
+    out property <color> tile-shadow: #00000073;
+
+    // Controller button glyphs (the pad's real button colors)
+    out property <color> button-a: #5fb832;
+    out property <color> button-b: #d9443a;
+    out property <color> button-x: #2f7fd6;
+    out property <color> button-y: #e9ad1f;
+    out property <color> button-text: #ffffff;
+    out property <color> button-y-text: #1b1b1b;
+    out property <color> chip: silver ? #17211a1a : #ffffff1f;
+    out property <color> chip-hover: silver ? #17211a2e : #ffffff33;
+
+    // Hero text accents and the section strip
+    out property <color> accent: silver ? #2f6f12 : #8ed14b;
+    out property <color> channel-dim: silver ? #4b5a50 : #f2f5f399;
+
+    // Page base under the artwork
+    out property <color> base-a: silver ? #f4f6f3 : #1d3a1f;
+    out property <color> base-b: silver ? #dfe6df : #0b140e;
+    out property <color> base-c: silver ? #cfd9cf : #070b09;
+
+    // Notification pop-up (always dark, like the console's)
+    out property <color> toast-bg: #121a15eb;
+    out property <color> toast-ring: #8ed14b59;
+    out property <color> toast-text: #f2f5f3;
+    out property <color> toast-sub: #b9c2bd;
+    out property <color> orb-light: #b5e67f;
+    out property <color> orb-dark: #3f8a1a;
+    out property <color> orb-core: #eaffd0;
+    out property <color> orb-mid: #9be05a;
+    out property <color> orb-deep: #1c4a0c;
+    // Toast jewel: dark emerald centre so the logo's silver and lime read,
+    // a brighter rim, a light ring and a soft top gloss.
+    out property <color> jewel-center: #0f2a0b;
+    out property <color> jewel-rim: #3f8a1a;
+    out property <color> jewel-ring: #b5e67fb3;
+    out property <color> jewel-gloss: #ffffff2e;
+
+    // Guide panel
+    out property <color> guide-top: silver ? #f7f9f7 : #1a2a1f;
+    out property <color> guide-bottom: silver ? #e2e9e2 : #101a13;
+    out property <color> guide-edge: #8ed14b59;
+    out property <color> guide-pick-start: #6cae1e;
+    out property <color> guide-pick-end: #4e8a17;
+    out property <color> guide-pick-text: #0b1408;
+    out property <color> divider: silver ? #17211a1a : #ffffff14;
+    // Game page: text on the green Play button, stat tiles, setting/patch
+    // rows, the patch switch knob, and the compatibility dot for "Gameplay".
+    out property <color> on-green: silver ? #ffffff : #08120a;
+    out property <color> tile-bg: silver ? #ffffffb3 : #0709098c;
+    out property <color> row-bg: silver ? #ffffffcc : #14201abf;
+    out property <color> knob: #f2f5f3;
+    out property <color> compat-partial: silver ? #a86f00 : #e9ad1f;
+    out property <color> guide-scrim-a: #050907bf;
+    out property <color> guide-scrim-b: #05090759;
+    out property <color> guide-scrim-c: #05090733;
+    out property <color> avatar-ring: #ffffff40;
+
+    // Startup animation (always dark)
+    out property <color> boot-center: #14301a;
+    out property <color> boot-mid: #08100b;
+    out property <color> boot-edge: #040705;
+    out property <color> boot-ribbon: #8ed14b;
+    out property <color> boot-ribbon-silver: #d9dfdc;
+    out property <color> boot-ribbon-deep: #6cae1e;
+    out property <color> boot-text: #f2f5f3;
+    out property <color> boot-sub: #b9c2bd;
+}

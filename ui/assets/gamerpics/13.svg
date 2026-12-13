@@ -1,0 +1,33 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256">
+<!-- Xenia360 gamer picture "spirit" - original artwork -->
+<defs>
+  <linearGradient id="bg" x1="0" y1="0" x2="0.35" y2="1">
+    <stop offset="0" stop-color="#4a2a8c"/>
+    <stop offset="1" stop-color="#120826"/>
+  </linearGradient>
+  <radialGradient id="halo" cx="128" cy="132" r="118" gradientUnits="userSpaceOnUse">
+    <stop offset="0" stop-color="#cdb8ff" stop-opacity=".30"/>
+    <stop offset="1" stop-color="#cdb8ff" stop-opacity="0"/>
+  </radialGradient>
+  <linearGradient id="sheen" x1="0" y1="0" x2="0" y2="1">
+    <stop offset="0" stop-color="#ffffff" stop-opacity=".28"/>
+    <stop offset="1" stop-color="#ffffff" stop-opacity="0"/>
+  </linearGradient>
+  <radialGradient id="vignette" cx="128" cy="128" r="190" gradientUnits="userSpaceOnUse">
+    <stop offset=".6" stop-color="#000000" stop-opacity="0"/>
+    <stop offset="1" stop-color="#000000" stop-opacity=".45"/>
+  </radialGradient>
+</defs>
+<rect width="256" height="256" fill="url(#bg)"/>
+<rect width="256" height="256" fill="url(#halo)"/>
+
+  <path d="M72 216V118C72 82 96 56 128 56C160 56 184 82 184 118V216L166 200L148 216L128 200L108 216L90 200Z" fill="#f4f0ff"/>
+  <ellipse cx="108" cy="122" rx="12" ry="16" fill="#2a1650"/>
+  <ellipse cx="148" cy="122" rx="12" ry="16" fill="#2a1650"/>
+  <circle cx="112" cy="116" r="4" fill="#fff"/><circle cx="152" cy="116" r="4" fill="#fff"/>
+  <path d="M116 156C122 162 134 162 140 156" stroke="#2a1650" stroke-width="6" fill="none" stroke-linecap="round"/>
+  <ellipse cx="94" cy="146" rx="9" ry="5" fill="#ffb4d6" opacity=".8"/><ellipse cx="162" cy="146" rx="9" ry="5" fill="#ffb4d6" opacity=".8"/>
+
+<rect width="256" height="256" fill="url(#vignette)"/>
+<path d="M0 0H256V92C180 120 80 118 0 104Z" fill="url(#sheen)"/>
+</svg>

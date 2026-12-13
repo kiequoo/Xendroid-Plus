@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">
+  <!-- Cover-flow glyph: raised center cover, flanked by two shorter ones -->
+  <rect x="9" y="3" width="6" height="18" rx="1.5" fill="#ffffff"/>
+  <rect x="2.5" y="6" width="5" height="12" rx="1.2" fill="#ffffff"/>
+  <rect x="16.5" y="6" width="5" height="12" rx="1.2" fill="#ffffff"/>
+</svg>

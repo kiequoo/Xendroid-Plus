@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">
+  <!-- Back glyph: single-stroke left chevron, round caps/joins, symmetric -->
+  <path d="M14.5 4.5 L7 12 L14.5 19.5" fill="none" stroke="#ffffff"
+        stroke-width="2.75" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

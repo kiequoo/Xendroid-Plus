@@ -1,0 +1,3447 @@
+// Xenia360 — main dashboard window.
+// NXE-inspired layout: top section tabs, centered cover carousel with fake
+// perspective, grid view, live wallpaper, details panel,
+// search overlay with on-screen keyboard, bottom info + hint bar.
+//
+// Slint 1.19 syntax notes (all verified against compiler source):
+//  - component properties are private by default → `in` / `in-out` modifiers
+//  - Text uses `horizontal-alignment` / `vertical-alignment`
+//  - rotation/scaling use `transform-rotation` / `transform-scale`
+//  - gradients use `@linear-gradient(...)` / `@radial-gradient(...)` macros
+//  - `changed <prop> => { ... }` property-change callbacks (component-local)
+//  - math: Math.round/ceil/floor/clamp/abs/max/min/sin/cos/... (degrees for
+//    trig); `length / length` → float; NO `%` modulo operator → Math.mod
+//  - number→string conversions happen on the Rust side (playtime-text)
+
+import { nxe-theme } from "theme.slint";
+import { BrowseTouchArea, ButtonGlyph, FooterHint, PillButton, HeroTile, Toast, GuideIcon, Icons, BootSplash } from "console.slint";
+import "fonts/OpenSans-Light.ttf";
+import "fonts/OpenSans-Regular.ttf";
+import "fonts/OpenSans-Semibold.ttf";
+import "fonts/OpenSans-Bold.ttf";
+
+// Rust reads and sets the theme (Dark / Silver) through this global.
+export { nxe-theme }
+
+/// One patch row for the selected game: a `[[patch]]` option of an installed
+/// file (A toggles it), an unreadable file, or a catalog file (A downloads it).
+// One achievement card on the game page (text pre-formatted in Rust).
+export struct AchievementEntry {
+    name: string,
+    // Unlocked: what was done; locked: how to unlock; secret: a hint.
+    detail: string,
+    // "10 G".
+    score: string,
+    // Unlock date ("11 Dec 2026"), empty while locked.
+    date: string,
+    unlocked: bool,
+    icon: image,
+    has-icon: bool,
+}
+
+export struct PatchEntry {
+    name: string,
+    /// The option's description, or the file it comes from.
+    detail: string,
+    enabled: bool,
+    /// Pill label, pre-formatted in Rust: Enabled / Off / Get / Invalid.
+    state: string,
+}
+
+export struct GameEntry {
+    library-key: string,
+    title: string,
+    title-id: string,
+    cover: image,        // cached decode of the artwork file (see app.rs)
+    has-cover: bool,
+    // The game's own icon (from its files), shown when there is no cover.
+    icon: image,
+    has-icon: bool,
+    favorite: bool,
+    compatibility: string, // e.g. "Playable", "Nothing", "Unknown"
+    developer: string,
+    genre: string,
+    playtime-minutes: float,
+    playtime-text: string, // pre-formatted in Rust ("2h 35m")
+    publisher: string,
+    release-date: string,
+    description: string,
+    path: string,
+    // Every patch option for this game's Title ID in Xenia's patch folder,
+    // with the `is_enabled` state Xenia's patcher honors, then catalog files.
+    patches: [PatchEntry],
+    // Caption beside the PATCHES heading (files hidden for other game
+    // versions, or a hint to launch once); empty for none.
+    patch-note: string,
+    // Title updates and DLC: installed (Remove), found in library folders
+    // (Install), the XboxUnity search row and the title updates it found
+    // (Download, or the percent while downloading), and the file picker row.
+    // Same row shape as patches.
+    content: [PatchEntry],
+    // Save backups: back up now, then restorable backups, newest first.
+    saves: [PatchEntry],
+    // Hero line under the title: "Developer · 2008 · Genre · 2h played".
+    meta-line: string,
+    // Cached background artwork file ("" when none); Rust decodes it.
+    background-path: string,
+    // Game page: every Xenia setting grouped by category (name = label,
+    // state = value or "Edge only", enabled = set here, detail = help line),
+    // cycled by row-clicked / A (src/app.rs setting_rows).
+    settings-rows: [PatchEntry],
+    // Game page text, pre-formatted in Rust.
+    detail-line: string,       // "Epic Games, Inc. · 2008 · Shooter"
+    last-played-text: string,  // "Today, 11:58" / "Never"
+    released-text: string,     // "7 November 2008"
+    patch-summary: string,     // "8 of 10 on" / "3 available" / "None"
+    path-short: string,        // "…/Gears of War 2 [RF]/Gears of War 2 [RF].iso"
+}
+
+/// One Guide menu row.
+export struct GuideItem {
+    label: string,
+    value: string,
+    icon: string,
+}
+
+/// One tile on a Home shelf.
+export struct HomeTile {
+    row: int,           // global row index (for selection sync)
+    title: string,
+    cover: image,
+    has-cover: bool,
+    icon: image,
+    has-icon: bool,
+    favorite: bool,
+}
+
+/// One playlist row on Home: label + tiles.
+export struct HomeShelf {
+    title: string,      // pre-cased uppercase by Rust
+    tiles: [HomeTile],
+}
+
+export enum ViewMode {
+    carousel,
+    grid,
+}
+
+// ---------------------------------------------------------------------------
+// On-screen keyboard (controller + mouse navigable)
+//
+// Key layout is mirrored 1:1 by `KB_LAYOUT` in src/app.rs (flat indices):
+//   row 0: digits 0-9          → indices 0..9
+//   row 1: QWERTYUIOP          → indices 10..19
+//   row 2: ASDFGHJKL           → indices 20..28
+//   row 3: ZXCVBNM + backspace → indices 29..36
+//   row 4: SPACE + DONE        → indices 37..38
+// If you change the rows here, change KB_LAYOUT/KB_ROWS there too.
+// ---------------------------------------------------------------------------
+component KeyboardKey inherits Rectangle {
+    in property <string> label;
+    in property <int> key-index: -1;
+    in property <int> focus-index: -1;
+    in property <float> scale: 1;
+    callback pressed(string);
+    private property <bool> focused: root.focus-index >= 0 && root.key-index == root.focus-index;
+    background: k-area.has-hover || root.focused ? nxe-theme.bg-panel-strong : nxe-theme.bg-panel;
+    border-radius: 7px * root.scale;
+    border-color: root.focused
+        ? nxe-theme.green-bright
+        : k-area.has-hover ? nxe-theme.green : nxe-theme.bg-panel-strong;
+    border-width: root.focused ? 2px : 1px;
+    animate background, border-color, border-width { duration: 120ms; }
+    Text {
+        text: root.label;
+        color: nxe-theme.text-primary;
+        font-size: 18px * root.scale;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+    k-area := TouchArea {
+        clicked => { root.pressed(root.label); }
+    }
+}
+
+component OnScreenKeyboard inherits Rectangle {
+    in property <int> focus-index: -1;
+    in property <float> scale: 1;
+    in property <string> done-label: "DONE";
+    callback char-typed(string);
+    callback done();
+    background: transparent;
+    VerticalLayout {
+        spacing: 8px * root.scale;
+        // Row 1: digits (flat indices 0..9)
+        HorizontalLayout {
+            spacing: 6px * root.scale;
+            for ch[i] in ["1", "2", "3", "4", "5", "6", "7", "8", "9", "0"]: KeyboardKey {
+                label: ch;
+                key-index: i;
+                focus-index: root.focus-index;
+                scale: root.scale;
+                width: 52px * root.scale; height: 48px * root.scale;
+                pressed => { root.char-typed(ch); }
+            }
+        }
+        HorizontalLayout {
+            spacing: 6px * root.scale;
+            for ch[i] in ["Q", "W", "E", "R", "T", "Y", "U", "I", "O", "P"]: KeyboardKey {
+                label: ch;
+                key-index: 10 + i;
+                focus-index: root.focus-index;
+                scale: root.scale;
+                width: 52px * root.scale; height: 48px * root.scale;
+                pressed => { root.char-typed(ch); }
+            }
+        }
+        HorizontalLayout {
+            spacing: 6px * root.scale;
+            for ch[i] in ["A", "S", "D", "F", "G", "H", "J", "K", "L"]: KeyboardKey {
+                label: ch;
+                key-index: 20 + i;
+                focus-index: root.focus-index;
+                scale: root.scale;
+                width: 52px * root.scale; height: 48px * root.scale;
+                pressed => { root.char-typed(ch); }
+            }
+        }
+        HorizontalLayout {
+            spacing: 6px * root.scale;
+            for ch[i] in ["Z", "X", "C", "V", "B", "N", "M"]: KeyboardKey {
+                label: ch;
+                key-index: 29 + i;
+                focus-index: root.focus-index;
+                scale: root.scale;
+                width: 52px * root.scale; height: 48px * root.scale;
+                pressed => { root.char-typed(ch); }
+            }
+            KeyboardKey {
+                label: "⌫";
+                key-index: 36;
+                focus-index: root.focus-index;
+                scale: root.scale;
+                width: 76px * root.scale; height: 48px * root.scale;
+                pressed => { root.char-typed("\u{7f}"); }
+            }
+        }
+        HorizontalLayout {
+            spacing: 6px * root.scale;
+            KeyboardKey {
+                label: "SPACE";
+                key-index: 37;
+                focus-index: root.focus-index;
+                scale: root.scale;
+                width: 180px * root.scale; height: 48px * root.scale;
+                pressed => { root.char-typed(" "); }
+            }
+            KeyboardKey {
+                label: root.done-label;
+                key-index: 38;
+                focus-index: root.focus-index;
+                scale: root.scale;
+                width: 120px * root.scale; height: 48px * root.scale;
+                pressed => { root.done(); }
+            }
+        }
+    }
+}
+
+
+// ---------------------------------------------------------------------------
+// Cover card (carousel item / grid cell)
+// ---------------------------------------------------------------------------
+component CoverCard inherits Rectangle {
+    in property <string> title;
+    in property <image> cover;
+    in property <bool> has-cover;
+    in property <image> icon;
+    in property <bool> has-icon;
+    in property <bool> favorite;
+    in property <bool> selected;
+    in property <int> index;
+    in property <float> tint: 0;
+    callback activated(int);
+    callback scrolled(int);
+    clip: true;
+    border-radius: 8px;
+    background: root.selected ? nxe-theme.bg-panel-strong : nxe-theme.bg-panel;
+    border-width: root.selected ? 3px : 0px;
+    border-color: nxe-theme.glow;
+    drop-shadow-color: root.selected ? nxe-theme.glow-shadow : nxe-theme.tile-shadow;
+    drop-shadow-blur: root.selected ? 28px : 18px;
+    drop-shadow-offset-y: root.selected ? 0px : 8px;
+    animate border-width { duration: 180ms; }
+
+    if root.has-cover: Image {
+        source: root.cover;
+        width: parent.width;
+        height: parent.height;
+        image-fit: ImageFit.cover;
+    }
+    if !root.has-cover: VerticalLayout {
+        alignment: center;
+        spacing: 14px;
+        padding: 12px;
+        if root.has-icon: HorizontalLayout {
+            alignment: center;
+            Rectangle {
+                width: root.width * 0.5;
+                height: self.width;
+                border-radius: 10px;
+                clip: true;
+                Image {
+                    width: parent.width;
+                    height: parent.height;
+                    source: root.icon;
+                    image-fit: ImageFit.cover;
+                }
+            }
+        }
+        Text {
+            text: root.title;
+            color: nxe-theme.text-muted;
+            font-size: 15px;
+            horizontal-alignment: center;
+            wrap: word-wrap;
+        }
+    }
+    if root.tint > 0: Rectangle {
+        background: nxe-theme.bg-deep.with-alpha(root.tint);
+    }
+    VerticalLayout {
+        alignment: end;
+        if root.favorite: Text {
+            text: "★";
+            color: nxe-theme.star;
+            font-size: 18px;
+            horizontal-alignment: center;
+        }
+    }
+    BrowseTouchArea {
+        clicked => { root.activated(root.index); }
+        scrolled(delta) => { root.scrolled(delta); }
+    }
+}
+
+// Compact clickable row for a per-game emulator override (details panel).
+// Focused rows get a green border; activation cycles the value (Rust side).
+component OverrideRow inherits Rectangle {
+    in property <float> scale: 1.0;
+    in property <string> label;
+    in property <string> value;
+    in property <bool> focused: false;
+    /// Focus index this row owns (click-to-select + keyboard model).
+    in property <int> row-index: 0;
+    /// Settings page: click activates directly (cycle). Game page: click
+    /// selects first, second click activates (row-clicked).
+    in property <bool> click-activates: false;
+    callback activated();
+    callback row-clicked(int);
+    height: 52px * root.scale;
+    border-radius: 8px * root.scale;
+    background: root.focused ? nxe-theme.bg-panel-strong : nxe-theme.bg-panel;
+    border-width: root.focused ? 1px : 0px;
+    border-color: nxe-theme.green;
+    animate border-width { duration: 120ms; }
+    HorizontalLayout {
+        padding-left: 16px * root.scale;
+        padding-right: 16px * root.scale;
+        spacing: 10px * root.scale;
+        alignment: space-between;
+        Text {
+            text: root.label;
+            color: nxe-theme.text-secondary;
+            font-size: 15px * root.scale;
+            vertical-alignment: center;
+        }
+        Text {
+            text: root.value;
+            color: root.value == "Default" ? nxe-theme.text-muted : nxe-theme.green-bright;
+            font-size: 15px * root.scale;
+            vertical-alignment: center;
+        }
+    }
+    TouchArea {
+        clicked => {
+            if root.click-activates {
+                root.activated();
+            } else {
+                root.row-clicked(root.row-index);
+            }
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Game page: one tab's rows laid out in a grid. Kinds: 0 setting (label and
+// "‹ value ›"), 1 patch (name and an on/off switch, or a state pill),
+// 2 content / saves (name over detail, with an action pill). Focus indices
+// are page-wide (DetailsLayout in src/app.rs); this grid owns
+// first-index .. first-index + rows.length. The focused row stays in view;
+// the mouse wheel scrolls too.
+// ---------------------------------------------------------------------------
+component DetailGrid inherits Rectangle {
+    in property <[PatchEntry]> rows;
+    in property <int> kind;
+    in property <int> cols: 3;
+    in property <int> first-index;
+    in property <int> focus-index;
+    in property <bool> hide-first-detail;
+    in property <float> s: 1;
+    callback row-clicked(int);
+
+    private property <length> gap-x: 20px * root.s;
+    private property <length> gap-y: (root.kind == 0 ? 6px : 8px) * root.s;
+    private property <length> row-h: (root.kind == 0 ? 32px : root.kind == 1 ? 38px : 50px) * root.s;
+    private property <length> col-w: (root.width - (root.cols - 1) * root.gap-x) / root.cols;
+    private property <length> pitch: root.row-h + root.gap-y;
+    private property <int> line-count: Math.ceil(root.rows.length / root.cols);
+    private property <length> max-scroll: Math.max(0px, root.line-count * root.pitch - root.gap-y - root.height);
+    private property <length> scroll: 0px;
+    private property <int> local: root.focus-index - root.first-index;
+    animate scroll { duration: 180ms; easing: ease-out; }
+    changed local => {
+        if root.local >= 0 && root.local < root.rows.length {
+            root.scroll = Math.max(0px, Math.min(root.max-scroll,
+                Math.floor(root.local / root.cols) * root.pitch - (root.height - root.pitch) / 2));
+        }
+    }
+    clip: true;
+
+    TouchArea {
+        scroll-event(event) => {
+            root.scroll = Math.max(0px, Math.min(root.max-scroll, root.scroll - event.delta-y));
+            return accept;
+        }
+        for row[k] in root.rows: row-rect := Rectangle {
+            private property <bool> focused: root.focus-index == root.first-index + k;
+            private property <bool> switch: row.state == "Enabled" || row.state == "Off";
+            private property <bool> primary: row.state == "Back up" || row.state == "Install" || row.state == "Download";
+            private property <bool> show-detail: root.kind == 2 && row.detail != ""
+                && !(root.hide-first-detail && k == 0);
+            x: Math.mod(k, root.cols) * (root.col-w + root.gap-x);
+            y: Math.floor(k / root.cols) * root.pitch - root.scroll;
+            width: root.col-w;
+            height: root.row-h;
+            border-radius: 8px * root.s;
+            background: nxe-theme.row-bg;
+            border-width: self.focused ? 1px : 0px;
+            border-color: nxe-theme.glow;
+            drop-shadow-color: self.focused ? nxe-theme.glow-shadow : transparent;
+            drop-shadow-blur: 12px * root.s;
+
+            // Left: the name (and the detail line for content/saves).
+            VerticalLayout {
+                x: 16px * root.s;
+                width: parent.width - 32px * root.s - right-side.width - 12px * root.s;
+                alignment: center;
+                spacing: 1px * root.s;
+                Text {
+                    text: row.name;
+                    color: nxe-theme.text-primary;
+                    font-size: 14px * root.s;
+                    overflow: elide;
+                }
+                if row-rect.show-detail: Text {
+                    text: row.detail;
+                    color: nxe-theme.text-muted;
+                    font-size: 11px * root.s;
+                    overflow: elide;
+                }
+            }
+            // Right: value, switch or action pill.
+            right-side := HorizontalLayout {
+                x: parent.width - self.width - 16px * root.s;
+                width: self.preferred-width;
+                height: parent.height;
+                // "Edge only" / "Canary only": not changeable on this build.
+                if root.kind == 0: Text {
+                    text: row.state == "Edge only" || row.state == "Canary only" ? row.state : "‹ " + row.state + " ›";
+                    color: row.enabled ? nxe-theme.accent : nxe-theme.text-muted;
+                    font-size: 14px * root.s;
+                    vertical-alignment: center;
+                }
+                if root.kind != 0 && row-rect.switch: VerticalLayout {
+                    alignment: center;
+                    Rectangle {
+                        width: 38px * root.s;
+                        height: 20px * root.s;
+                        border-radius: 10px * root.s;
+                        background: row.enabled ? nxe-theme.green : nxe-theme.chip-hover;
+                        animate background { duration: 150ms; }
+                        Rectangle {
+                            x: (row.enabled ? 20px : 2px) * root.s;
+                            y: 2px * root.s;
+                            width: 16px * root.s;
+                            height: 16px * root.s;
+                            border-radius: 8px * root.s;
+                            background: nxe-theme.knob;
+                            animate x { duration: 150ms; easing: ease-out; }
+                        }
+                    }
+                }
+                if root.kind != 0 && !row-rect.switch: VerticalLayout {
+                    alignment: center;
+                    Rectangle {
+                        width: pill-text.preferred-width + 24px * root.s;
+                        height: 26px * root.s;
+                        border-radius: 13px * root.s;
+                        background: row-rect.primary ? nxe-theme.green : nxe-theme.chip;
+                        pill-text := Text {
+                            text: row.state;
+                            color: row-rect.primary ? nxe-theme.on-green : nxe-theme.text-primary;
+                            font-size: 12px * root.s;
+                            font-weight: row-rect.primary ? 700 : 600;
+                            horizontal-alignment: center;
+                            vertical-alignment: center;
+                        }
+                    }
+                }
+            }
+            TouchArea { clicked => { root.row-clicked(root.first-index + k); } }
+        }
+    }
+}
+
+// A labelled figure under the game title ("TIME PLAYED 2 h 14 m").
+// The gamerscore "G" coin.
+component GCoin inherits Rectangle {
+    in property <float> s: 1;
+    width: 16px * root.s;
+    height: self.width;
+    border-radius: self.width / 2;
+    background: nxe-theme.green;
+    Text {
+        text: "G";
+        color: nxe-theme.on-green;
+        font-size: 10px * root.s;
+        font-weight: 800;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+}
+
+// Achievement cards, three to a line, scrolled to keep the focused card in
+// view (same focus indices as DetailGrid: first-index + k).
+component AchievementGrid inherits Rectangle {
+    in property <[AchievementEntry]> rows;
+    in property <int> first-index;
+    in property <int> focus-index;
+    in property <float> s: 1;
+    callback row-clicked(int);
+
+    private property <int> cols: 3;
+    private property <length> gap-x: 20px * root.s;
+    private property <length> gap-y: 8px * root.s;
+    private property <length> row-h: 62px * root.s;
+    private property <length> col-w: (root.width - (root.cols - 1) * root.gap-x) / root.cols;
+    private property <length> pitch: root.row-h + root.gap-y;
+    private property <int> line-count: Math.ceil(root.rows.length / root.cols);
+    private property <length> max-scroll: Math.max(0px, root.line-count * root.pitch - root.gap-y - root.height);
+    private property <length> scroll: 0px;
+    private property <int> local: root.focus-index - root.first-index;
+    animate scroll { duration: 180ms; easing: ease-out; }
+    changed local => {
+        if root.local >= 0 && root.local < root.rows.length {
+            root.scroll = Math.max(0px, Math.min(root.max-scroll,
+                Math.floor(root.local / root.cols) * root.pitch - (root.height - root.pitch) / 2));
+        } else {
+            root.scroll = 0px;
+        }
+    }
+    clip: true;
+
+    TouchArea {
+        scroll-event(event) => {
+            root.scroll = Math.max(0px, Math.min(root.max-scroll, root.scroll - event.delta-y));
+            return accept;
+        }
+        for row[k] in root.rows: card := Rectangle {
+            private property <bool> focused: root.focus-index == root.first-index + k;
+            x: Math.mod(k, root.cols) * (root.col-w + root.gap-x);
+            y: Math.floor(k / root.cols) * root.pitch - root.scroll;
+            width: root.col-w;
+            height: root.row-h;
+            border-radius: 8px * root.s;
+            background: nxe-theme.row-bg;
+            border-width: self.focused ? 1px : 0px;
+            border-color: nxe-theme.glow;
+            drop-shadow-color: self.focused ? nxe-theme.glow-shadow : transparent;
+            drop-shadow-blur: 12px * root.s;
+
+            // Icon: the achievement's own picture once unlocked, else a lock.
+            icon-tile := Rectangle {
+                x: 9px * root.s;
+                y: (parent.height - self.height) / 2;
+                width: 44px * root.s;
+                height: self.width;
+                border-radius: 6px * root.s;
+                clip: true;
+                background: nxe-theme.chip;
+                if row.has-icon: Image {
+                    width: parent.width;
+                    height: parent.height;
+                    source: row.icon;
+                    image-fit: cover;
+                }
+                if !row.has-icon: Rectangle {
+                    // Padlock: shackle over a body.
+                    Rectangle {
+                        x: (parent.width - self.width) / 2;
+                        y: 11px * root.s;
+                        width: 14px * root.s;
+                        height: 14px * root.s;
+                        border-radius: 7px * root.s;
+                        border-width: 2.5px * root.s;
+                        border-color: nxe-theme.text-muted;
+                    }
+                    Rectangle {
+                        x: (parent.width - self.width) / 2;
+                        y: 19px * root.s;
+                        width: 20px * root.s;
+                        height: 15px * root.s;
+                        border-radius: 3px * root.s;
+                        background: nxe-theme.text-muted;
+                    }
+                }
+            }
+            VerticalLayout {
+                x: icon-tile.x + icon-tile.width + 12px * root.s;
+                width: parent.width - self.x - side.width - 24px * root.s;
+                alignment: center;
+                spacing: 2px * root.s;
+                Text {
+                    text: row.name;
+                    color: row.unlocked ? nxe-theme.text-primary : nxe-theme.text-secondary;
+                    font-size: 14px * root.s;
+                    font-weight: row.unlocked ? 600 : 400;
+                    overflow: elide;
+                }
+                Text {
+                    text: row.detail;
+                    color: nxe-theme.text-muted;
+                    font-size: 11px * root.s;
+                    wrap: word-wrap;
+                    overflow: elide;
+                    max-height: 28px * root.s;
+                }
+            }
+            side := VerticalLayout {
+                x: parent.width - self.width - 14px * root.s;
+                width: self.preferred-width;
+                alignment: center;
+                spacing: 3px * root.s;
+                Text {
+                    text: row.score;
+                    color: row.unlocked ? nxe-theme.accent : nxe-theme.text-muted;
+                    font-size: 13px * root.s;
+                    font-weight: 700;
+                    horizontal-alignment: right;
+                }
+                if row.date != "": Text {
+                    text: row.date;
+                    color: nxe-theme.text-muted;
+                    font-size: 10px * root.s;
+                    horizontal-alignment: right;
+                }
+            }
+            TouchArea { clicked => { root.row-clicked(root.first-index + k); } }
+        }
+    }
+}
+
+// A labelled progress bar for the achievements summary.
+component ProgressStat inherits HorizontalLayout {
+    in property <string> label;
+    in property <float> value;
+    in property <float> s: 1;
+    spacing: 10px * root.s;
+    alignment: start;
+    Text {
+        text: root.label;
+        color: nxe-theme.text-primary;
+        font-size: 13px * root.s;
+        font-weight: 600;
+        vertical-alignment: center;
+    }
+    VerticalLayout {
+        alignment: center;
+        Rectangle {
+            width: 150px * root.s;
+            height: 6px * root.s;
+            border-radius: 3px * root.s;
+            background: nxe-theme.chip;
+            Rectangle {
+                x: 0px;
+                width: parent.width * Math.max(0, Math.min(1, root.value));
+                height: parent.height;
+                border-radius: parent.border-radius;
+                background: nxe-theme.green;
+                animate width { duration: 400ms; easing: ease-out; }
+            }
+        }
+    }
+}
+
+component StatTile inherits Rectangle {
+    in property <string> label;
+    in property <string> value;
+    in property <color> dot;
+    in property <bool> show-dot;
+    in property <float> s: 1;
+    width: 156px * root.s;
+    height: 58px * root.s;
+    border-radius: 8px * root.s;
+    background: nxe-theme.tile-bg;
+    border-width: 1px;
+    border-color: nxe-theme.divider;
+    VerticalLayout {
+        padding-left: 14px * root.s;
+        padding-right: 10px * root.s;
+        alignment: center;
+        spacing: 2px * root.s;
+        Text {
+            text: root.label;
+            color: nxe-theme.text-muted;
+            font-size: 10px * root.s;
+            font-weight: 700;
+            letter-spacing: 1.4px * root.s;
+        }
+        HorizontalLayout {
+            spacing: 8px * root.s;
+            alignment: start;
+            if root.show-dot: VerticalLayout {
+                alignment: center;
+                Rectangle {
+                    width: 9px * root.s;
+                    height: 9px * root.s;
+                    border-radius: 4.5px * root.s;
+                    background: root.dot;
+                }
+            }
+            Text {
+                text: root.value;
+                color: nxe-theme.text-primary;
+                font-size: 17px * root.s;
+                overflow: elide;
+            }
+        }
+    }
+}
+
+// One "Label   value" line of the Overview facts.
+component FactRow inherits HorizontalLayout {
+    in property <string> label;
+    in property <string> value;
+    in property <float> s: 1;
+    spacing: 0px;
+    Text {
+        width: 96px * root.s;
+        text: root.label;
+        color: nxe-theme.text-muted;
+        font-size: 13px * root.s;
+    }
+    Text {
+        horizontal-stretch: 1;
+        text: root.value == "" ? "—" : root.value;
+        color: nxe-theme.text-primary;
+        font-size: 13px * root.s;
+        overflow: elide;
+    }
+}
+
+// ---------------------------------------------------------------------------
+// LB · tab names · RB, with a glow underline on the open tab. Used by the
+// game page and the Xenia settings page.
+// ---------------------------------------------------------------------------
+component PageTabs inherits HorizontalLayout {
+    in property <[string]> names;
+    in property <int> tab;
+    in property <float> s: 1;
+    in property <bool> controller;
+    callback tab-clicked(int);
+    height: 44px * root.s;
+    width: self.preferred-width;
+    spacing: 26px * root.s;
+    VerticalLayout {
+        alignment: center;
+        Rectangle {
+            width: tab-lb.width;
+            height: tab-lb.height;
+            tab-lb := ButtonGlyph { key-label: root.controller ? "LB" : "⇧Tab"; scale: root.s; }
+            TouchArea { clicked => { root.tab-clicked(Math.max(0, root.tab - 1)); } }
+        }
+    }
+    for name[i] in root.names: Rectangle {
+        width: tab-label.preferred-width;
+        tab-label := Text {
+            height: parent.height;
+            text: name;
+            color: i == root.tab ? nxe-theme.text-primary
+                : tab-hit.has-hover ? nxe-theme.text-secondary : nxe-theme.text-muted;
+            font-size: 16px * root.s;
+            font-weight: i == root.tab ? 600 : 400;
+            vertical-alignment: center;
+        }
+        Rectangle {
+            y: parent.height - self.height;
+            height: 3px * root.s;
+            border-radius: 1.5px * root.s;
+            background: i == root.tab ? nxe-theme.glow : transparent;
+            animate background { duration: 150ms; }
+        }
+        tab-hit := TouchArea { clicked => { root.tab-clicked(i); } }
+    }
+    VerticalLayout {
+        alignment: center;
+        Rectangle {
+            width: tab-rb.width;
+            height: tab-rb.height;
+            tab-rb := ButtonGlyph { key-label: root.controller ? "RB" : "Tab"; scale: root.s; }
+            TouchArea { clicked => { root.tab-clicked(Math.min(root.names.length - 1, root.tab + 1)); } }
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Game page (A on a game): cover, title, actions and stats over the game's
+// art, then tabs (LB/RB) for Overview, Game settings, Patches, Updates & DLC
+// and Saves. Laid out on the 1280×720 design grid, scaled by `s`.
+// Focus: 0 Play, 1 Favorite, 2 Artwork, then each tab's rows (src/app.rs).
+// ---------------------------------------------------------------------------
+component GamePage inherits Rectangle {
+    in property <GameEntry> game;
+    in property <float> s: 1;
+    in property <int> focus-index;
+    in property <int> tab;
+    in property <string> kicker;
+    in property <bool> controller;
+    // Achievements tab: cards, and 0 loading / 1 no profile / 2 none for
+    // this game / 3 loaded with the counts below.
+    in property <[AchievementEntry]> achievements;
+    in property <int> ach-state;
+    in property <int> ach-unlocked;
+    in property <int> ach-count;
+    in property <int> ach-score;
+    in property <int> ach-score-total;
+    callback play();
+    callback favorite();
+    callback artwork();
+    callback tab-clicked(int);
+    callback row-clicked(int);
+
+    private property <int> patch0: 3 + root.game.settings-rows.length;
+    private property <int> content0: root.patch0 + root.game.patches.length;
+    private property <int> saves0: root.content0 + root.game.content.length;
+    private property <int> ach0: root.saves0 + root.game.saves.length;
+    // The focused row of the open tab. Settings rows carry their help line
+    // in `detail`; other tabs' states name the A action (Get, Install,
+    // Remove, Browse, Back up, Restore).
+    private property <PatchEntry> focused-row: root.tab == 1 ? root.game.settings-rows[root.focus-index - 3]
+        : root.tab == 2 ? root.game.patches[root.focus-index - root.patch0]
+        : root.tab == 3 ? root.game.content[root.focus-index - root.content0]
+        : root.game.saves[root.focus-index - root.saves0];
+    // The Saves tab leads with "Back up saves now"; its detail is the tab note.
+    private property <bool> saves-lead: root.game.saves.length > 0 && root.game.saves[0].state == "Back up";
+    private property <length> right-edge: root.width - 56px * root.s;
+
+    // Cover, glowing like the focused cover on Home.
+    HeroTile {
+        x: 56px * root.s;
+        y: 96px * root.s;
+        width: 196px * root.s;
+        height: 276px * root.s;
+        cover: root.game.cover;
+        has-cover: root.game.has-cover;
+        icon: root.game.icon;
+        has-icon: root.game.has-icon;
+        title: root.game.title;
+        favorite: root.game.favorite;
+        focus-level: 1;
+        reflect: 0.45;
+        reflection-ratio: 0.08;
+        scale: root.s;
+        clicked => { root.artwork(); }
+    }
+
+    // Title block, actions and stats.
+    VerticalLayout {
+        x: 284px * root.s;
+        y: 98px * root.s;
+        width: Math.min(640px * root.s, root.right-edge - self.x);
+        spacing: 10px * root.s;
+        alignment: start;
+        Text {
+            text: root.kicker;
+            color: nxe-theme.green-label;
+            font-size: 11px * root.s;
+            font-weight: 700;
+            letter-spacing: 2px * root.s;
+        }
+        Text {
+            text: root.game.title;
+            color: nxe-theme.text-primary;
+            font-size: 44px * root.s;
+            font-weight: 300;
+            overflow: elide;
+        }
+        if root.game.detail-line != "": Text {
+            text: root.game.detail-line;
+            color: nxe-theme.text-secondary;
+            font-size: 15px * root.s;
+            overflow: elide;
+        }
+        HorizontalLayout {
+            padding-top: 12px * root.s;
+            spacing: 12px * root.s;
+            alignment: start;
+            PillButton {
+                key-label: root.controller ? "A" : "Enter";
+                label: "Play";
+                primary: true;
+                tall: true;
+                focused: root.focus-index == 0;
+                scale: root.s;
+                clicked => { root.play(); }
+            }
+            PillButton {
+                key-label: "Y";
+                label: root.game.favorite ? "★ Favorited" : "☆ Favorite";
+                tall: true;
+                focused: root.focus-index == 1;
+                scale: root.s;
+                clicked => { root.favorite(); }
+            }
+            PillButton {
+                key-label: "X";
+                label: "Artwork";
+                tall: true;
+                focused: root.focus-index == 2;
+                scale: root.s;
+                clicked => { root.artwork(); }
+            }
+        }
+        HorizontalLayout {
+            padding-top: 8px * root.s;
+            spacing: 12px * root.s;
+            alignment: start;
+            StatTile {
+                s: root.s;
+                label: "TIME PLAYED";
+                value: root.game.playtime-text == "" ? "Not yet" : root.game.playtime-text;
+            }
+            StatTile { s: root.s; label: "LAST PLAYED"; value: root.game.last-played-text; }
+            StatTile {
+                s: root.s;
+                label: "COMPATIBILITY";
+                value: root.game.compatibility == "" ? "Unknown" : root.game.compatibility;
+                show-dot: true;
+                dot: root.game.compatibility == "Playable" ? nxe-theme.accent
+                    : root.game.compatibility == "Gameplay" ? nxe-theme.compat-partial
+                    : nxe-theme.silver-dim;
+            }
+        }
+    }
+
+    // Tabs: LB · Overview · Game settings · Patches · Updates & DLC · Saves · Achievements · RB
+    PageTabs {
+        x: 56px * root.s;
+        y: 400px * root.s;
+        names: ["Overview", "Game settings", "Patches", "Updates & DLC", "Saves", "Achievements"];
+        tab: root.tab;
+        s: root.s;
+        controller: root.controller;
+        tab-clicked(i) => { root.tab-clicked(i); }
+    }
+    Rectangle {
+        x: 56px * root.s;
+        y: 443px * root.s;
+        width: root.right-edge - self.x;
+        height: 1px;
+        background: nxe-theme.divider;
+    }
+
+    // Tab panel.
+    Rectangle {
+        x: 56px * root.s;
+        y: 452px * root.s;
+        width: root.right-edge - self.x;
+        height: Math.max(0px, root.height - self.y - 52px * root.s);
+
+        if root.tab == 0: HorizontalLayout {
+            spacing: 48px * root.s;
+            VerticalLayout {
+                horizontal-stretch: 1;
+                min-width: 0px;
+                spacing: 14px * root.s;
+                alignment: start;
+                Text {
+                    text: root.game.description == "" ? "No description for this game yet." : root.game.description;
+                    color: nxe-theme.text-secondary;
+                    font-size: 14px * root.s;
+                    wrap: word-wrap;
+                    overflow: elide;
+                    max-height: 132px * root.s;
+                }
+                Text {
+                    text: "Title ID " + root.game.title-id + " · " + root.game.path-short;
+                    color: nxe-theme.text-muted;
+                    font-size: 11px * root.s;
+                    overflow: elide;
+                }
+            }
+            // Fixed width: the description's long preferred width must not
+            // squeeze the facts into ellipses.
+            VerticalLayout {
+                width: 300px * root.s;
+                spacing: 8px * root.s;
+                alignment: start;
+                FactRow { s: root.s; label: "Developer"; value: root.game.developer; }
+                FactRow { s: root.s; label: "Publisher"; value: root.game.publisher; }
+                FactRow { s: root.s; label: "Released"; value: root.game.released-text; }
+                FactRow { s: root.s; label: "Genre"; value: root.game.genre; }
+                FactRow { s: root.s; label: "Patches"; value: root.game.patch-summary; }
+            }
+        }
+        if root.tab == 5: VerticalLayout {
+            spacing: 10px * root.s;
+            if root.ach-state != 3: Text {
+                text: root.ach-state == 0 ? "Reading your profile…"
+                    : root.ach-state == 1 ? "No Xenia profile here yet. Create one in Settings, then play to earn achievements."
+                    : "No achievements recorded for this game yet. Xenia adds them the first time you play it signed in.";
+                color: nxe-theme.text-muted;
+                font-size: 12px * root.s;
+                overflow: elide;
+            }
+            if root.ach-state == 3: HorizontalLayout {
+                spacing: 36px * root.s;
+                alignment: start;
+                height: 18px * root.s;
+                ProgressStat {
+                    s: root.s;
+                    label: "\{root.ach-unlocked} of \{root.ach-count} unlocked";
+                    value: root.ach-count > 0 ? root.ach-unlocked / root.ach-count : 0;
+                }
+                HorizontalLayout {
+                    spacing: 8px * root.s;
+                    VerticalLayout { alignment: center; GCoin { s: root.s; } }
+                    ProgressStat {
+                        s: root.s;
+                        label: "\{root.ach-score} / \{root.ach-score-total}";
+                        value: root.ach-score-total > 0 ? root.ach-score / root.ach-score-total : 0;
+                    }
+                }
+            }
+            AchievementGrid {
+                vertical-stretch: 1;
+                rows: root.achievements;
+                first-index: root.ach0;
+                focus-index: root.focus-index;
+                s: root.s;
+                row-clicked(i) => { root.row-clicked(i); }
+            }
+        }
+        if root.tab != 0 && root.tab != 5: VerticalLayout {
+            spacing: 10px * root.s;
+            Text {
+                text: root.tab == 1 ? (root.focus-index >= 3 ? root.focused-row.detail
+                        : "Settings for this game only. Default follows your Xenia settings (Settings › Xenia settings).")
+                    : root.tab == 2 ? (root.game.patches.length == 0 ? "No Xenia patches exist for this game."
+                        : root.game.patch-note == "" ? root.game.patch-summary
+                        : root.game.patch-note + " · " + root.game.patch-summary)
+                    : root.tab == 3 ? "Xenia applies one title update at a time. Updates online come from XboxUnity; install DLC from your own files."
+                    : root.saves-lead ? root.game.saves[0].detail
+                    : root.game.saves.length > 1 ? "Restoring a backup replaces the game's current saves."
+                    : "No saves here yet. Play the game, or import saves exported from another PC.";
+                color: nxe-theme.text-muted;
+                font-size: 12px * root.s;
+                overflow: elide;
+            }
+            if root.tab == 1: DetailGrid {
+                vertical-stretch: 1;
+                rows: root.game.settings-rows;
+                kind: 0;
+                cols: 3;
+                first-index: 3;
+                focus-index: root.focus-index;
+                s: root.s;
+                row-clicked(i) => { root.row-clicked(i); }
+            }
+            if root.tab == 2: DetailGrid {
+                vertical-stretch: 1;
+                rows: root.game.patches;
+                kind: 1;
+                cols: 3;
+                first-index: root.patch0;
+                focus-index: root.focus-index;
+                s: root.s;
+                row-clicked(i) => { root.row-clicked(i); }
+            }
+            if root.tab == 3: DetailGrid {
+                vertical-stretch: 1;
+                rows: root.game.content;
+                kind: 2;
+                cols: 2;
+                first-index: root.content0;
+                focus-index: root.focus-index;
+                s: root.s;
+                row-clicked(i) => { root.row-clicked(i); }
+            }
+            if root.tab == 4: DetailGrid {
+                vertical-stretch: 1;
+                rows: root.game.saves;
+                kind: 2;
+                cols: 2;
+                first-index: root.saves0;
+                focus-index: root.focus-index;
+                hide-first-detail: root.saves-lead;
+                s: root.s;
+                row-clicked(i) => { root.row-clicked(i); }
+            }
+        }
+    }
+
+    // Footer hints.
+    HorizontalLayout {
+        x: root.right-edge - self.width;
+        y: root.height - 22px * root.s - self.height;
+        width: self.preferred-width;
+        height: 22px * root.s;
+        spacing: 22px * root.s;
+        // Achievement cards have no action.
+        if root.focus-index <= 2 || root.tab != 5: FooterHint {
+            scale: root.s;
+            key-label: root.controller ? "A" : "Enter";
+            label: root.focus-index <= 2 ? ["Play", "Favorite", "Artwork"][Math.max(0, root.focus-index)]
+                : root.tab == 1 ? "Change"
+                : root.focused-row.state == "Enabled" || root.focused-row.state == "Off" ? "Toggle"
+                : root.focused-row.state == "Invalid" ? "Details"
+                : root.focused-row.state;
+        }
+        FooterHint { scale: root.s; key-label: "Y"; label: "Favorite"; interactive: true; clicked => { root.favorite(); } }
+        FooterHint { scale: root.s; key-label: "X"; label: "Artwork"; interactive: true; clicked => { root.artwork(); } }
+        FooterHint { scale: root.s; key-label: root.controller ? "LB RB" : "Tab"; label: "Tabs"; }
+        FooterHint { scale: root.s; key-label: root.controller ? "B" : "Esc"; label: "Back"; }
+    }
+}
+
+
+// ---------------------------------------------------------------------------
+// Xenia settings (Settings › Xenia settings): defaults for every game, by
+// category tab (LB/RB), in the game page's grid. The focused setting's help
+// shows below the grid. Focus indices are local to the open tab's rows.
+// ---------------------------------------------------------------------------
+component XeniaSettingsPage inherits Rectangle {
+    in property <[PatchEntry]> rows;
+    in property <int> tab;
+    in property <int> focus-index;
+    in property <float> s: 1;
+    in property <bool> controller;
+    in property <string> build;
+    in property <string> summary;
+    callback tab-clicked(int);
+    callback row-clicked(int);
+    callback reset();
+
+    private property <length> right-edge: root.width - 56px * root.s;
+    private property <PatchEntry> focused-row: root.rows[Math.max(0, root.focus-index)];
+
+    VerticalLayout {
+        x: 56px * root.s;
+        y: 96px * root.s;
+        width: root.right-edge - self.x;
+        spacing: 8px * root.s;
+        alignment: start;
+        Text {
+            text: "SETTINGS · " + root.build;
+            // (`build` arrives upper-case from Rust, like the game kicker.)
+            color: nxe-theme.green-label;
+            font-size: 11px * root.s;
+            font-weight: 700;
+            letter-spacing: 2px * root.s;
+        }
+        Text {
+            text: "Xenia settings";
+            color: nxe-theme.text-primary;
+            font-size: 44px * root.s;
+            font-weight: 300;
+        }
+        Text {
+            text: "Defaults for every game. A game's own settings win. Changes apply the next time a game starts.";
+            color: nxe-theme.text-secondary;
+            font-size: 15px * root.s;
+            overflow: elide;
+        }
+        Text {
+            text: root.summary;
+            color: nxe-theme.text-muted;
+            font-size: 12px * root.s;
+        }
+    }
+
+    PageTabs {
+        x: 56px * root.s;
+        y: 236px * root.s;
+        names: ["Graphics", "Display", "Audio", "Input", "System"];
+        tab: root.tab;
+        s: root.s;
+        controller: root.controller;
+        tab-clicked(i) => { root.tab-clicked(i); }
+    }
+    Rectangle {
+        x: 56px * root.s;
+        y: 279px * root.s;
+        width: root.right-edge - self.x;
+        height: 1px;
+        background: nxe-theme.divider;
+    }
+
+    DetailGrid {
+        x: 56px * root.s;
+        y: 296px * root.s;
+        width: root.right-edge - self.x;
+        height: Math.max(0px, root.height - self.y - 150px * root.s);
+        rows: root.rows;
+        kind: 0;
+        cols: 2;
+        first-index: 0;
+        focus-index: root.focus-index;
+        s: root.s;
+        row-clicked(i) => { root.row-clicked(i); }
+    }
+
+    // Help for the focused setting.
+    if root.focus-index >= 0 && root.rows.length > 0: Rectangle {
+        x: 56px * root.s;
+        y: root.height - 132px * root.s;
+        width: root.right-edge - self.x;
+        height: 70px * root.s;
+        border-radius: 10px * root.s;
+        background: nxe-theme.tile-bg;
+        border-width: 1px;
+        border-color: nxe-theme.divider;
+        VerticalLayout {
+            padding-left: 18px * root.s;
+            padding-right: 18px * root.s;
+            alignment: center;
+            spacing: 4px * root.s;
+            Text {
+                text: root.focused-row.name + "  ·  " + root.focused-row.state;
+                color: nxe-theme.text-primary;
+                font-size: 15px * root.s;
+                font-weight: 600;
+                overflow: elide;
+            }
+            Text {
+                text: root.focused-row.detail;
+                color: nxe-theme.text-secondary;
+                font-size: 13px * root.s;
+                overflow: elide;
+            }
+        }
+    }
+
+    // Footer hints.
+    HorizontalLayout {
+        x: root.right-edge - self.width;
+        y: root.height - 22px * root.s - self.height;
+        width: self.preferred-width;
+        height: 22px * root.s;
+        spacing: 22px * root.s;
+        FooterHint { scale: root.s; key-label: root.controller ? "A" : "Enter"; label: "Change"; }
+        FooterHint { scale: root.s; key-label: "X"; label: "Default"; interactive: true; clicked => { root.reset(); } }
+        FooterHint { scale: root.s; key-label: root.controller ? "LB RB" : "Tab"; label: "Categories"; }
+        FooterHint { scale: root.s; key-label: root.controller ? "B" : "Esc"; label: "Back"; }
+    }
+}
+
+component WallpaperRibbon inherits Path {
+    in property <angle> phase;
+    in property <float> offset;
+    in property <float> amplitude;
+    in property <float> thickness;
+
+    viewbox-width: 1600;
+    viewbox-height: 900;
+    fit: ImageFit.fill;
+
+    // Each part of the crest moves out of phase so the shape bends as the
+    // wave travels. The lower edge follows the same curve with its own width.
+    private property <float> left: 688 + offset + Math.sin(phase - 48deg) * amplitude * 0.48;
+    private property <float> rise: 489 + offset + Math.sin(phase) * amplitude;
+    private property <float> dip: 608 + offset + Math.sin(phase - 82deg) * amplitude * 0.85;
+    private property <float> right: 365 + offset + Math.sin(phase - 160deg) * amplitude * 0.67;
+    private property <float> swell: thickness * (0.91 + Math.cos(phase - 30deg) * 0.17);
+    private property <float> taper: thickness * 0.58;
+
+    MoveTo { x: -120; y: root.left; }
+    CubicTo {
+        control-1-x: 92; control-1-y: root.left - 120;
+        control-2-x: 248; control-2-y: root.rise;
+        x: 448; y: root.rise;
+    }
+    CubicTo {
+        control-1-x: 630; control-1-y: root.rise;
+        control-2-x: 756; control-2-y: root.dip;
+        x: 930; y: root.dip;
+    }
+    CubicTo {
+        control-1-x: 1152; control-1-y: root.dip;
+        control-2-x: 1440; control-2-y: root.right + 132;
+        x: 1720; y: root.right;
+    }
+    LineTo { x: 1720; y: root.right + root.taper; }
+    CubicTo {
+        control-1-x: 1440; control-1-y: root.right + 132 + root.taper;
+        control-2-x: 1152; control-2-y: root.dip + root.thickness;
+        x: 930; y: root.dip + root.thickness;
+    }
+    CubicTo {
+        control-1-x: 756; control-1-y: root.dip + root.thickness;
+        control-2-x: 630; control-2-y: root.rise + root.swell;
+        x: 448; y: root.rise + root.swell;
+    }
+    CubicTo {
+        control-1-x: 248; control-1-y: root.rise + root.swell;
+        control-2-x: 92; control-2-y: root.left - 120 + root.taper;
+        x: -120; y: root.left + root.taper;
+    }
+    Close {}
+}
+
+// Animated ribbons only; the page base and game artwork sit underneath.
+component LiveWallpaper inherits Rectangle {
+    width: 100%;
+    height: 100%;
+    clip: true;
+
+    // Sample the same animation clock as the scrolling covers. Input
+    // changes neither the phase nor the spacing between samples.
+    private property <angle> phase: Math.mod(animation-tick(), 14s) / 14s * 360deg;
+
+    WallpaperRibbon {
+        phase: root.phase;
+        offset: -25;
+        amplitude: 78;
+        thickness: 99;
+        fill: @linear-gradient(134deg, transparent 0%, nxe-theme.wallpaper-body 56%, nxe-theme.wallpaper-edge 100%);
+        stroke: @linear-gradient(96deg, transparent 0%, nxe-theme.wallpaper-edge 60%, transparent 100%);
+        stroke-width: 1px;
+    }
+    WallpaperRibbon {
+        phase: root.phase + 104deg;
+        offset: 34;
+        amplitude: 57;
+        thickness: 45;
+        fill: @linear-gradient(102deg, transparent 0%, nxe-theme.wallpaper-fold 51%, nxe-theme.wallpaper-edge 100%);
+        stroke: @linear-gradient(95deg, transparent 0%, nxe-theme.wallpaper-line 55%, transparent 100%);
+        stroke-width: 1px;
+    }
+    WallpaperRibbon {
+        phase: root.phase - 38deg;
+        offset: 85;
+        amplitude: 52;
+        thickness: 1.7;
+        fill: @linear-gradient(95deg, transparent 0%, nxe-theme.wallpaper-line 55%, transparent 100%);
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Main window
+// ---------------------------------------------------------------------------
+export component AppWindow inherits Window {
+    in property <bool> native-controller-supported: false;
+    in-out property <[GameEntry]> games: [];
+    // Home shelves (playlist rows) + focus (shelf, item).
+    in-out property <[HomeShelf]> home-shelves: [];
+    in-out property <int> home-shelf: 0;
+    in-out property <int> home-item: 0;
+    callback home-tile-clicked(int, int);
+    in-out property <int> selected-index: 0;
+    in-out property <int> section-index: 0; // 0 Home, 1 My Games, 2 Favorites, 3 Recent, 4 Settings
+    in-out property <ViewMode> view-mode: ViewMode.carousel;
+    in-out property <string> search-query: "";
+    in-out property <bool> search-open: false;
+    in-out property <bool> profile-open: false;
+    in-out property <bool> profile-busy: false;
+    in-out property <string> profile-name: "";
+    in-out property <string> profile-message: "";
+    private property <bool> profile-entry: false;
+    callback profile-submit();
+    callback extra-setting-activated(int);
+    in-out property <bool> guide-open: false;
+    in-out property <int> guide-focus: 0;
+    in-out property <bool> exit-open: false;
+    in-out property <bool> exit-yes-focused: false;
+    // The Yes/No prompt also confirms game-page actions (removing content,
+    // restoring saves); Rust sets the question and an optional detail line.
+    in-out property <string> exit-title: "Exit Xenia360?";
+    in-out property <string> exit-detail: "";
+    callback exit-decided(bool);
+    callback guide-requested();
+    callback guide-activated(int);
+    callback library-scrolled(int);
+    in-out property <string> status-message: "";
+    in-out property <string> xenia-path: "";
+    in-out property <string> xenia-build: "Xenia Canary";
+    in-out property <string> canary-update: "Install";
+    in-out property <string> edge-update: "Install";
+    // Short forms for the narrow Guide blade (installed version or "Install").
+    in-out property <string> canary-short: "Install";
+    in-out property <string> edge-short: "Install";
+    in-out property <string> offline-profile: "Emulator default";
+    in-out property <string> updating-build: "";
+    in-out property <string> library-count-text: "";
+    in-out property <bool> details-open: false;
+    in-out property <string> exit-combo: "";
+    in-out property <string> sort-mode-text: "Title";
+    // Header clock, formatted in Rust (chrono, "%H:%M") and refreshed every
+    // 30 s from a tiny OS thread — see `spawn_clock_thread` in src/app.rs.
+    in-out property <string> clock-text: "";
+    // Xenia Canary download state (driven by `action_download_xenia` in
+    // src/app.rs): flag guards re-entry, progress is 0..1, status is the
+    // human-readable phase line shown in the Settings row.
+    in-out property <bool> xenia-downloading: false;
+    in-out property <float> xenia-download-progress: 0;
+    in-out property <string> xenia-download-status: "";
+    // Controller focus model: flat index of the focused on-screen keyboard
+    // key (-1 = none; see KB_LAYOUT in src/app.rs), the focused settings
+    // row (0..4, -1 = none), and the details-dialog focus (-1 = library
+    // browse, 0..2 = override rows). Read/written from Rust for D-pad nav.
+    in-out property <int> kb-focus: -1;
+    in-out property <int> settings-focus: -1;
+    in-out property <int> details-focus: -1;
+    // Game page tab: 0 Overview, 1 Game settings, 2 Patches, 3 Updates & DLC,
+    // 4 Saves. Rust owns focus moves between tabs (details-tab-clicked).
+    in-out property <int> details-tab: 0;
+    callback details-tab-clicked(int);
+    // Xenia settings page (Settings › Xenia settings): rows of the open
+    // category tab; focus is local to them. Rust fills rows and handles keys.
+    in-out property <bool> xs-open: false;
+    in-out property <int> xs-tab: 0;
+    in-out property <int> xs-focus: -1;
+    in property <[PatchEntry]> xs-rows;
+    in property <string> xs-count: "All default";
+    in property <string> xs-summary;
+    in property <string> xs-build: "XENIA CANARY";
+    // Settings › Steam shortcut: Add / In Steam / Steam not found.
+    in property <string> steam-status: "Add";
+    callback xs-tab-clicked(int);
+    callback xs-row-clicked(int);
+    callback xs-reset();
+    private property <int> details-sel: Math.max(0, Math.min(root.selected-index, root.games.length - 1));
+    // Column count for grid view; readable from Rust for D-pad vertical moves.
+    out property <int> grid-columns: Math.max(1, Math.floor((root.width - 48px) / root.grid-pitch-x));
+
+    in-out property <string> library-paths-text: "";
+    callback game-activated(int);
+    callback launch-selected();
+    callback game-details(int);
+    callback section-changed(int);
+    callback search-submitted(string);
+    callback search-cancelled();
+    callback back-requested();
+    callback keyboard-char(string);
+    callback favorite-toggled(int);
+    callback view-mode-changed(ViewMode);
+    callback choose-library-folder();
+    callback rescan-library();
+    callback choose-xenia();
+    callback download-xenia();
+    callback cycle-exit-combo();
+    callback cycle-sort();
+    callback import-cover(int);
+    callback row-clicked(int);
+    /// Physical keyboard: (key text, shift held, ctrl held, repeat). Mapped to
+    /// controller events in src/app.rs (`map_key`) — same action pipeline as
+    /// gamepad. Ctrl+Q is the global quit escape hatch (handled before
+    /// `map_key`, so it works from every screen and overlay).
+    callback key-event(string, bool, bool, bool);
+
+    // Hero cover row for My Games / Favorites / Recently Played (Home uses
+    // its shelves). Built by Rust from the filtered games.
+    in-out property <[HomeTile]> section-tiles: [];
+    // The selected game's background art. Two layers cross-fade; Rust
+    // decodes off the UI thread and fills the back layer, then flips.
+    in-out property <image> bg-a;
+    in-out property <image> bg-b;
+    // Tiny copy of the front artwork, stretched: the Guide's blurred backdrop.
+    in-out property <image> bg-blur;
+    in-out property <bool> bg-front-b: false;
+    in-out property <bool> bg-has: false;
+    // Streaming-style art panel in the top-right corner, as fractions of the
+    // window. Rust reads these to decode the art at the panel's exact pixel
+    // size and bakes a soft fade into its left and bottom edges (alpha), so
+    // the art dissolves into the theme with no visible border.
+    out property <float> art-panel-w: 0.68;
+    out property <float> art-panel-h: 0.68;
+    callback background-wanted(string);
+    // Profile card (header and Guide).
+    in-out property <string> player-name: "Player 1";
+    in-out property <string> profile-stats: "";
+    // Gamerscore of the profile Xenia plays with; -1 hides it.
+    in-out property <int> gamerscore: -1;
+    /// Interface sound volume name (Off, Low, Medium, High).
+    in property <string> ui-sounds: "Medium";
+    /// A toast was shown (Rust decides whether it chimes).
+    callback toast-appeared();
+    /// The profile's gamer picture (header, Guide, Settings).
+    in property <image> gamerpic;
+    in property <bool> has-gamerpic: false;
+    in property <string> gamerpic-name: "None";
+    /// Gamer picture picker: gallery images and names; the last tile
+    /// (index = gallery length) is "Your own picture".
+    in-out property <bool> gp-open: false;
+    in-out property <int> gp-focus: 0;
+    in property <[image]> gp-pictures;
+    in property <[string]> gp-names;
+    in property <int> gp-current: -1;
+    callback gp-chosen(int);
+    callback gamerpic-requested();
+    private property <float> gp-progress: root.gp-open ? 1 : 0;
+    animate gp-progress { duration: 160ms; easing: ease-out; }
+    // Settings "Back up profile" row: the gamertag that would be backed up.
+    in-out property <string> backup-profile-name: "No profile yet";
+    // Game page Achievements tab (see GamePage).
+    in-out property <[AchievementEntry]> achievements;
+    in-out property <int> ach-state;
+    in-out property <int> ach-unlocked;
+    in-out property <int> ach-count;
+    in-out property <int> ach-score;
+    in-out property <int> ach-score-total;
+    in-out property <string> last-played-text: "";
+    in-out property <string> controller-text: "No controller";
+    // Startup animation; any input or a click skips it.
+    in-out property <bool> boot-active: true;
+    // Guide tabs: 0 Games, 1 Emulator, 2 System (row counts in src/app.rs).
+    in-out property <int> guide-tab: 0;
+
+    // Initial keyboard focus for the physical-keyboard FocusScope (verified:
+    // Slint 1.19 compiler pass `replace_forward_focus_bindings_with_focus_
+    // functions`; the standard pattern per the bundled guidance docs).
+    forward-focus: key-scope;
+
+    background: nxe-theme.bg-deep;
+    default-font-family: "Open Sans";
+    icon: @image-url("assets/app-icon.svg");
+    preferred-width: 1280px;
+    preferred-height: 720px;
+
+    // Scale to the shorter screen dimension so covers remain usable on
+    // ultrawide and lower-height displays.
+    private property <float> design-scale: Math.max(0.65, Math.min(root.width / 1280px, root.height / 720px));
+    private property <float> header-scale: Math.max(0.8, Math.min(2.0, root.width / 1920px));
+    private property <bool> show-view-toggle: root.section-index > 0 && root.section-index < 4;
+    // Hero stage: Home always, the game sections in carousel view.
+    private property <bool> show-hero: !root.details-open && root.section-index != 4 && (
+        (root.section-index == 0 && root.home-shelves.length > 0)
+        || (root.section-index > 0 && root.view-mode == ViewMode.carousel && root.section-tiles.length > 0));
+    private property <[HomeTile]> hero-tiles: root.section-index == 0 && root.home-shelves.length > 0
+        ? root.home-shelves[Math.min(root.home-shelf, root.home-shelves.length - 1)].tiles
+        : root.section-tiles;
+    private property <int> hero-selected: root.section-index == 0 ? root.home-item : root.selected-index;
+    private property <GameEntry> hero-game: root.games[Math.max(0, Math.min(root.selected-index, root.games.length - 1))];
+    private property <string> hero-kicker: root.section-index == 0
+        ? (root.home-shelves.length > 0 ? root.home-shelves[Math.min(root.home-shelf, root.home-shelves.length - 1)].title : "")
+        : ["", "MY GAMES", "FAVORITES", "RECENTLY PLAYED", ""][root.section-index];
+    private property <string> wanted-background: root.section-index == 4 || root.games.length == 0
+        ? "" : root.hero-game.background-path;
+    changed wanted-background => { root.background-wanted(root.wanted-background); }
+    private property <bool> show-art: root.bg-has && root.section-index != 4;
+
+    // Guide rows per tab. Activation order is mirrored in src/app.rs.
+    private property <[[GuideItem]]> guide-items: [
+        [
+            { label: "Resume", value: "", icon: Icons.play },
+            { label: "Home", value: "", icon: Icons.home },
+            { label: "My Games", value: "", icon: Icons.grid },
+            { label: "Favorites", value: "", icon: Icons.star },
+            { label: "Recently Played", value: "", icon: Icons.clock },
+            { label: "Search", value: "", icon: Icons.search },
+        ],
+        [
+            { label: "Switch emulator", value: root.xenia-build, icon: Icons.swap },
+            { label: "Update Xenia Canary",
+              value: root.updating-build == "Xenia Canary" ? root.xenia-download-status : root.canary-short,
+              icon: Icons.download },
+            { label: "Update Xenia Edge",
+              value: root.updating-build == "Xenia Edge" ? root.xenia-download-status : root.edge-short,
+              icon: Icons.download },
+            { label: "Emulator settings", value: "", icon: Icons.gear },
+        ],
+        [
+            { label: "Settings", value: "", icon: Icons.gear },
+            { label: "Rescan library", value: "", icon: Icons.refresh },
+            { label: "Theme", value: nxe-theme.silver ? "Silver" : "Dark", icon: Icons.theme },
+            { label: "Exit Xenia360", value: "", icon: Icons.power },
+        ],
+    ];
+
+    // Notification pop-ups: every new status message shows for a few seconds.
+    private property <bool> toast-shown: false;
+    toast-timer := Timer {
+        interval: 4200ms;
+        running: false;
+        triggered => {
+            self.stop();
+            root.toast-shown = false;
+        }
+    }
+    changed status-message => {
+        if root.status-message != "" {
+            root.toast-shown = true;
+            root.toast-appeared();
+            // restart() only rearms a timer that has been started before.
+            toast-timer.start();
+            toast-timer.restart();
+        }
+    }
+    // Set from Rust once the event loop runs (window mapped).
+    in-out property <bool> boot-go: false;
+    boot-timer := Timer {
+        interval: 3400ms;
+        running: root.boot-go && root.boot-active;
+        triggered => {
+            self.stop();
+            root.boot-active = false;
+        }
+    }
+    changed boot-active => {
+        if !root.boot-active && root.toast-shown {
+            toast-timer.start();
+            toast-timer.restart();
+        }
+    }
+    private property <float> modal-scale: Math.min(root.width / 1280px, root.height / 720px);
+
+    private property <int> previous-section: 0;
+    private property <int> blade-direction: 1;
+    private property <bool> blade-ready: true;
+    private property <float> blade-progress: root.blade-ready ? 1 : 0;
+    animate blade-progress { duration: root.blade-ready ? 190ms : 0ms; easing: ease-out; }
+    private property <length> blade-offset: root.blade-direction * (1 - root.blade-progress) * 40px * root.header-scale;
+
+    // Reset the entrance, then let the renderer animate the new blade.
+    blade-entry := Timer {
+        interval: 16ms;
+        running: false;
+        triggered => {
+            self.stop();
+            root.blade-ready = true;
+        }
+    }
+    function enter-blade(direction: int) {
+        root.blade-direction = direction;
+        root.blade-ready = false;
+        blade-entry.start();
+    }
+    changed section-index => {
+        root.enter-blade(root.section-index > root.previous-section ? 1 : -1);
+        root.previous-section = root.section-index;
+        root.settings-focus = root.section-index == 4 ? 0 : -1;
+        root.xs-open = false;
+    }
+    changed xs-open => {
+        root.xs-focus = root.xs-open ? 0 : -1;
+        root.enter-blade(root.xs-open ? 1 : -1);
+    }
+    changed details-open => {
+        root.details-focus = root.details-open ? 0 : -1;
+        root.details-tab = 0;
+        root.enter-blade(root.details-open ? 1 : -1);
+    }
+    changed search-open => {
+        root.kb-focus = root.search-open ? 0 : -1;
+        if root.search-open {
+            root.profile-entry = false;
+        }
+    }
+    changed profile-open => {
+        root.kb-focus = root.profile-open ? 10 : -1;
+        if root.profile-open {
+            root.profile-entry = true;
+        }
+    }
+
+    changed guide-open => {
+        if root.guide-open {
+            root.guide-focus = 0;
+            root.guide-tab = 0;
+        }
+    }
+    private property <int> previous-shelf: 0;
+    changed home-shelf => {
+        root.enter-blade(root.home-shelf > root.previous-shelf ? 1 : -1);
+        root.previous-shelf = root.home-shelf;
+    }
+    private property <float> guide-progress: root.guide-open ? 1 : 0;
+    animate guide-progress { duration: 185ms; easing: ease-out; }
+
+    changed exit-open => {
+        root.exit-yes-focused = false;
+    }
+    private property <float> exit-progress: root.exit-open ? 1 : 0;
+    animate exit-progress { duration: 145ms; easing: ease-out; }
+
+    private property <float> search-progress: root.search-open || root.profile-open ? 1 : 0;
+    animate search-progress { duration: 160ms; easing: ease-out; }
+
+    private property <length> grid-pitch-x: 208px * root.design-scale;
+    private property <length> grid-pitch-y: 288px * root.design-scale;
+
+    // Reuse the same slot for an item while it remains in the visible range.
+    // Only the slot crossing the edge changes its contents.
+    pure function window-index(first: int, slot: int, slots: int) -> int {
+        return first + Math.mod(slot - Math.mod(first, slots) + slots, slots);
+    }
+
+    // ---- Backdrop: base tone, selected game's artwork, shading, ribbons ------
+    Rectangle {
+        background: nxe-theme.silver
+            ? @linear-gradient(160deg, nxe-theme.base-a 0%, nxe-theme.base-b 60%, nxe-theme.base-c 100%)
+            : @radial-gradient(circle, nxe-theme.base-a 0%, nxe-theme.base-b 60%, nxe-theme.base-c 100%);
+    }
+    for layer[i] in [0, 1]: Image {
+        private property <bool> front: (i == 1) == root.bg-front-b;
+        source: i == 0 ? root.bg-a : root.bg-b;
+        x: root.width * (1 - root.art-panel-w);
+        y: 0px;
+        width: root.width * root.art-panel-w;
+        height: root.height * root.art-panel-h;
+        // Rust delivers exactly this aspect, already faded at the edges.
+        image-fit: ImageFit.fill;
+        // Dimmed behind the text-dense details page.
+        opacity: root.show-art && self.front ? nxe-theme.art-opacity * (root.details-open ? 0.3 : 1) : 0;
+        animate opacity { duration: 700ms; easing: ease-in-out; }
+        // Slow zoom anchored at the screen corner, settling at 1:1 pixels.
+        transform-origin: { x: self.width, y: 0px };
+        transform-scale: root.show-art && self.front ? 1.06 : 1.0;
+        animate transform-scale { duration: 6000ms; easing: ease-out; }
+    }
+    // Keeps the header (profile, stats, clock) readable over bright artwork.
+    Rectangle {
+        background: @linear-gradient(180deg, nxe-theme.art-scrim-mid 0%, nxe-theme.art-scrim-clear 18%, transparent 30%);
+    }
+    LiveWallpaper {
+        opacity: root.show-art ? nxe-theme.ribbon-opacity : 1;
+        animate opacity { duration: 700ms; }
+    }
+
+    // ---- Hero stage: the selected game over an NXE cover row ---------------
+    // Coordinates follow a 1280×720 design, scaled by design-scale; the row
+    // sits a fixed distance above the bottom edge on any aspect ratio.
+    if root.show-hero: hero-stage := Rectangle {
+        private property <float> s: root.design-scale;
+        private property <length> shift: root.blade-offset * 1.5;
+
+        // Wheel anywhere on the stage steps through the row.
+        BrowseTouchArea { scrolled(delta) => { root.library-scrolled(delta); } }
+
+        VerticalLayout {
+            x: 64px * hero-stage.s + hero-stage.shift;
+            y: 108px * hero-stage.s;
+            width: Math.min(780px * hero-stage.s, root.width - 128px * hero-stage.s);
+            height: self.preferred-height;
+            opacity: root.blade-progress;
+            spacing: 10px * hero-stage.s;
+            alignment: start;
+
+            HorizontalLayout {
+                spacing: 14px * hero-stage.s;
+                alignment: start;
+                Text {
+                    text: root.hero-kicker;
+                    color: nxe-theme.accent;
+                    font-size: 13px * hero-stage.s;
+                    font-weight: 700;
+                    letter-spacing: 1.8px * hero-stage.s;
+                    vertical-alignment: center;
+                }
+                // Shelf pager on Home: Up/Down moves between the shelves.
+                if root.section-index == 0 && root.home-shelves.length > 1: HorizontalLayout {
+                    spacing: 6px * hero-stage.s;
+                    alignment: start;
+                    for shelf[j] in root.home-shelves: VerticalLayout {
+                        alignment: center;
+                        Rectangle {
+                            width: (j == root.home-shelf ? 16px : 6px) * hero-stage.s;
+                            height: 6px * hero-stage.s;
+                            border-radius: 3px * hero-stage.s;
+                            background: j == root.home-shelf ? nxe-theme.accent : nxe-theme.chip-hover;
+                            animate width { duration: 200ms; }
+                        }
+                    }
+                }
+                if root.hero-tiles.length > 1: Text {
+                    text: "\{root.hero-selected + 1} / \{root.hero-tiles.length}";
+                    color: nxe-theme.text-muted;
+                    font-size: 12px * hero-stage.s;
+                    vertical-alignment: center;
+                }
+            }
+            Text {
+                text: root.hero-game.title;
+                color: nxe-theme.text-primary;
+                font-size: 40px * hero-stage.s;
+                font-weight: 300;
+                wrap: word-wrap;
+            }
+            if root.hero-game.meta-line != "": Text {
+                text: root.hero-game.meta-line;
+                color: nxe-theme.text-secondary;
+                font-size: 14px * hero-stage.s;
+                overflow: elide;
+            }
+            if root.hero-game.description != "": Text {
+                text: root.hero-game.description;
+                color: nxe-theme.text-secondary;
+                font-size: 15px * hero-stage.s;
+                height: 45px * hero-stage.s;
+                max-width: 520px * hero-stage.s;
+                wrap: word-wrap;
+                overflow: elide;
+            }
+            HorizontalLayout {
+                padding-top: 8px * hero-stage.s;
+                spacing: 12px * hero-stage.s;
+                alignment: start;
+                PillButton {
+                    scale: hero-stage.s;
+                    key-label: root.section-index == 0 && root.native-controller-supported ? "START" : "";
+                    label: "Play";
+                    clicked => { root.launch-selected(); }
+                }
+                PillButton {
+                    scale: hero-stage.s;
+                    key-label: root.native-controller-supported ? "A" : "Enter";
+                    label: "Details";
+                    clicked => { root.details-open = true; }
+                }
+            }
+        }
+
+        // Step back (mouse): the covers before the selection slide off.
+        if root.hero-selected > 0: Rectangle {
+            x: 18px * hero-stage.s;
+            y: root.height - 108px * hero-stage.s - 109px * hero-stage.s;
+            width: 34px * hero-stage.s;
+            height: 34px * hero-stage.s;
+            border-radius: self.width / 2;
+            background: back-hit.has-hover ? nxe-theme.chip-hover : nxe-theme.chip;
+            GuideIcon {
+                x: (parent.width - self.width) / 2;
+                y: (parent.height - self.height) / 2;
+                scale: hero-stage.s * 0.8;
+                icon: "M 15 5 L 8 12 L 15 19";
+                tint: nxe-theme.text-primary;
+            }
+            back-hit := TouchArea {
+                clicked => {
+                    if root.section-index == 0 {
+                        root.home-tile-clicked(root.home-shelf, root.home-item - 1);
+                    } else {
+                        root.selected-index = root.selected-index - 1;
+                    }
+                }
+            }
+        }
+
+        // The cover row: the selection is large at the left edge with a
+        // green glow; the rest recede to the right. Only visible slots exist.
+        Rectangle {
+            private property <float> position: root.hero-selected;
+            animate position { duration: 380ms; easing: cubic-bezier(0.2, 0.8, 0.2, 1); }
+            private property <length> stride: 148px * hero-stage.s;
+            private property <int> count: root.hero-tiles.length;
+            private property <int> slots: Math.min(self.count, Math.ceil((root.width - 64px * hero-stage.s) / self.stride) + 3);
+            private property <int> first: Math.max(0, Math.min(self.count - self.slots, Math.floor(self.position) - 1));
+            private property <length> bottom: root.height - 108px * hero-stage.s;
+
+            for slot in self.slots: HeroTile {
+                private property <int> item: root.window-index(parent.first, slot, parent.slots);
+                private property <HomeTile> tile: root.hero-tiles[self.item];
+                private property <float> d: self.item - parent.position;
+                private property <float> w-units: self.d >= 1 ? 130 : self.d >= 0 ? 170 - 40 * self.d : 170 + 40 * self.d;
+                private property <float> x-units: self.d >= 1 ? 260 + (self.d - 1) * 148
+                    : self.d >= 0 ? 64 + 196 * self.d : 64 + 190 * self.d;
+                private property <float> base-opacity: self.d >= 0 ? Math.max(0.3, 1 - 0.12 * self.d) : Math.max(0, 1 + self.d);
+                // Staggered entrance after a section or shelf change.
+                private property <float> enter: root.blade-ready ? 1 : 0;
+                animate enter {
+                    duration: root.blade-ready ? 450ms : 0ms;
+                    delay: root.blade-ready ? Math.max(0, Math.round(self.d)) * 40ms : 0ms;
+                    easing: cubic-bezier(0.2, 0.8, 0.2, 1);
+                }
+                cover: self.tile.cover;
+                has-cover: self.tile.has-cover;
+                icon: self.tile.icon;
+                has-icon: self.tile.has-icon;
+                title: self.tile.title;
+                favorite: self.tile.favorite;
+                scale: hero-stage.s;
+                width: self.w-units * 1px * hero-stage.s;
+                height: self.width * 240 / 170;
+                x: self.x-units * 1px * hero-stage.s + (1 - self.enter) * 70px * hero-stage.s;
+                y: parent.bottom - self.height;
+                z: 100 - Math.abs(self.d);
+                opacity: self.base-opacity * self.enter;
+                visible: self.base-opacity > 0.01 && self.x < root.width;
+                focus-level: Math.max(0, 1 - Math.abs(self.d));
+                reflect: 0.1 + 0.12 * Math.max(0, 1 - Math.abs(self.d));
+                clicked => {
+                    if root.section-index == 0 {
+                        root.home-tile-clicked(root.home-shelf, self.item);
+                    } else if self.item == root.selected-index {
+                        root.game-activated(self.item);
+                    } else {
+                        root.selected-index = self.item;
+                    }
+                }
+                scrolled(delta) => { root.library-scrolled(delta); }
+            }
+        }
+    }
+
+    // ---- Foreground layout -------------------------------------------------
+    VerticalLayout {
+        x: 0px;
+        y: 0px;
+        width: 100%;
+        height: 100%;
+        padding: 24px;
+        spacing: 12px;
+
+        // Top bar: the NXE section strip (current section large, the others
+        // small beside it) and, on the right, the profile card and clock.
+        Rectangle {
+            height: 64px * root.design-scale;
+
+            // Game page: a breadcrumb back to the section replaces the strip.
+            if root.details-open || root.xs-open: HorizontalLayout {
+                x: 32px * root.design-scale;
+                height: parent.height;
+                width: self.preferred-width;
+                spacing: 14px * root.design-scale;
+                alignment: start;
+                VerticalLayout {
+                    alignment: center;
+                    Rectangle {
+                        width: 34px * root.design-scale;
+                        height: 34px * root.design-scale;
+                        border-radius: 17px * root.design-scale;
+                        background: crumb-back.has-hover ? nxe-theme.chip-hover : nxe-theme.tile-bg;
+                        border-width: 1px;
+                        border-color: nxe-theme.chip-hover;
+                        Image {
+                            source: @image-url("assets/icon-back.svg");
+                            width: 14px * root.design-scale;
+                            height: 14px * root.design-scale;
+                            x: (parent.width - self.width) * 0.5;
+                            y: (parent.height - self.height) * 0.5;
+                            colorize: nxe-theme.text-primary;
+                        }
+                        // Pure state change (never a window-level close).
+                        crumb-back := TouchArea { clicked => { root.details-open = false; root.xs-open = false; } }
+                    }
+                }
+                Text {
+                    text: ["Home", "My Games", "Favorites", "Recently Played", "Settings"][root.section-index];
+                    color: crumb-hit.has-hover ? nxe-theme.text-primary : nxe-theme.text-muted;
+                    font-size: 15px * root.design-scale;
+                    vertical-alignment: center;
+                    crumb-hit := TouchArea { clicked => { root.details-open = false; root.xs-open = false; } }
+                }
+                Text {
+                    text: "›";
+                    color: nxe-theme.text-muted;
+                    font-size: 15px * root.design-scale;
+                    vertical-alignment: center;
+                }
+                Text {
+                    text: root.xs-open ? "Xenia settings" : root.hero-game.title;
+                    color: nxe-theme.text-primary;
+                    font-size: 15px * root.design-scale;
+                    font-weight: 600;
+                    vertical-alignment: center;
+                }
+            }
+            if !root.details-open && !root.xs-open: HorizontalLayout {
+                x: 40px * root.design-scale;
+                height: parent.height;
+                width: self.preferred-width;
+                spacing: 26px * root.design-scale;
+                alignment: start;
+
+                VerticalLayout {
+                    alignment: center;
+                    Rectangle {
+                        width: lb-glyph.width;
+                        height: lb-glyph.height;
+                        lb-glyph := ButtonGlyph {
+                            key-label: root.native-controller-supported ? "LB" : "⇧Tab";
+                            scale: root.design-scale;
+                        }
+                        TouchArea { clicked => { root.section-changed(Math.max(0, root.section-index - 1)); } }
+                    }
+                }
+                for name[i] in ["Home", "My Games", "Favorites", "Recently Played", "Settings"]: Rectangle {
+                    width: channel-label.preferred-width;
+                    channel-label := Text {
+                        y: 0px;
+                        // Small labels sit a little higher so the baselines line up.
+                        height: parent.height - (i == root.section-index ? 0px : 6px * root.design-scale);
+                        text: name;
+                        font-size: (i == root.section-index ? 40px : 17px) * root.design-scale;
+                        font-weight: i == root.section-index ? 300 : 400;
+                        color: i == root.section-index ? nxe-theme.text-primary
+                            : channel-hit.has-hover ? nxe-theme.text-secondary : nxe-theme.channel-dim;
+                        vertical-alignment: bottom;
+                        animate font-size { duration: 350ms; easing: cubic-bezier(0.2, 0.8, 0.2, 1); }
+                        animate color { duration: 350ms; }
+                    }
+                    channel-hit := TouchArea { clicked => { root.section-changed(i); } }
+                }
+                VerticalLayout {
+                    alignment: center;
+                    Rectangle {
+                        width: rb-glyph.width;
+                        height: rb-glyph.height;
+                        rb-glyph := ButtonGlyph {
+                            key-label: root.native-controller-supported ? "RB" : "Tab";
+                            scale: root.design-scale;
+                        }
+                        TouchArea { clicked => { root.section-changed(Math.min(4, root.section-index + 1)); } }
+                    }
+                }
+            }
+
+            HorizontalLayout {
+                x: parent.width - self.width - 40px * root.design-scale;
+                width: self.preferred-width;
+                height: parent.height;
+                spacing: 14px * root.design-scale;
+
+                // Carousel | grid view switch for the game sections.
+                if root.show-view-toggle && !root.details-open: VerticalLayout {
+                    alignment: center;
+                    padding-right: 8px * root.design-scale;
+                    Rectangle {
+                        width: 76px * root.design-scale;
+                        height: 32px * root.design-scale;
+                        border-radius: 16px * root.design-scale;
+                        background: nxe-theme.chip;
+                        HorizontalLayout {
+                            padding: 3px * root.design-scale;
+                            spacing: 2px * root.design-scale;
+                            for mode[m] in [ViewMode.carousel, ViewMode.grid]: Rectangle {
+                                border-radius: 13px * root.design-scale;
+                                background: root.view-mode == mode ? nxe-theme.chip-hover : transparent;
+                                animate background { duration: 150ms; }
+                                Image {
+                                    source: m == 0 ? @image-url("assets/icon-carousel.svg") : @image-url("assets/icon-grid.svg");
+                                    x: (parent.width - self.width) / 2;
+                                    y: (parent.height - self.height) / 2;
+                                    width: 15px * root.design-scale;
+                                    height: 15px * root.design-scale;
+                                    colorize: root.view-mode == mode ? nxe-theme.accent : nxe-theme.silver-dim;
+                                }
+                                TouchArea {
+                                    clicked => {
+                                        root.view-mode = mode;
+                                        root.view-mode-changed(root.view-mode);
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                VerticalLayout {
+                    alignment: center;
+                    Text {
+                        text: root.player-name;
+                        color: nxe-theme.text-primary;
+                        font-size: 15px * root.design-scale;
+                        font-weight: 600;
+                        horizontal-alignment: right;
+                    }
+                    HorizontalLayout {
+                        alignment: end;
+                        spacing: 5px * root.design-scale;
+                        if root.gamerscore >= 0: VerticalLayout {
+                            alignment: center;
+                            GCoin { s: 0.85 * root.design-scale; }
+                        }
+                        if root.gamerscore >= 0: Text {
+                            text: root.gamerscore + (root.profile-stats != "" ? "  ·" : "");
+                            color: nxe-theme.text-primary;
+                            font-size: 12px * root.design-scale;
+                            font-weight: 600;
+                        }
+                        if root.profile-stats != "": Text {
+                            text: root.profile-stats;
+                            color: nxe-theme.text-secondary;
+                            font-size: 12px * root.design-scale;
+                            horizontal-alignment: right;
+                        }
+                    }
+                }
+                VerticalLayout {
+                    alignment: center;
+                    Rectangle {
+                        width: 44px * root.design-scale;
+                        height: 44px * root.design-scale;
+                        border-radius: 10px * root.design-scale;
+                        background: @linear-gradient(160deg, nxe-theme.orb-mid 0%, nxe-theme.orb-dark 100%);
+                        clip: true;
+                        if !root.has-gamerpic: GuideIcon {
+                            x: (parent.width - self.width) / 2;
+                            y: (parent.height - self.height) / 2;
+                            scale: root.design-scale * 1.2;
+                            icon: Icons.person;
+                            tint: nxe-theme.guide-pick-text;
+                        }
+                        if root.has-gamerpic: Image {
+                            width: parent.width;
+                            height: parent.height;
+                            source: root.gamerpic;
+                            image-fit: cover;
+                        }
+                        Rectangle {
+                            border-radius: parent.border-radius;
+                            border-width: 2px;
+                            border-color: nxe-theme.avatar-ring;
+                        }
+                        TouchArea {
+                            clicked => { root.gamerpic-requested(); }
+                        }
+                    }
+                }
+                Text {
+                    text: root.clock-text;
+                    color: nxe-theme.text-secondary;
+                    font-size: 15px * root.design-scale;
+                    font-weight: 300;
+                    vertical-alignment: center;
+                }
+            }
+        }
+
+        // Main content area (clip → slide layer → view branches)
+        dashboard-content := Rectangle {
+            clip: true;
+            Rectangle {
+                x: root.blade-offset;
+                width: parent.width;
+                height: parent.height;
+
+                // Grid scroll and virtualization use the actual content height.
+                if root.show-view-toggle && !root.details-open
+                    && root.view-mode == ViewMode.grid: Rectangle {
+                    width: parent.width;
+                    height: parent.height;
+                    private property <length> top-inset: 12px * root.design-scale;
+                    private property <int> rows: Math.ceil(root.games.length / root.grid-columns);
+                    private property <length> scroll-y: Math.max(0px, Math.min(
+                        self.rows * root.grid-pitch-y + self.top-inset - self.height,
+                        self.top-inset + Math.floor(root.selected-index / root.grid-columns) * root.grid-pitch-y
+                            - (self.height - 262px * root.design-scale) * 0.46));
+                    animate scroll-y { duration: 145ms; easing: ease-out; }
+                    private property <int> row-slots: Math.min(self.rows,
+                        Math.ceil(self.height / root.grid-pitch-y) + 3);
+                    private property <int> first-row: Math.max(0, Math.min(self.rows - self.row-slots,
+                        Math.floor(self.scroll-y / root.grid-pitch-y) - 1));
+                    private property <int> slots: self.row-slots * root.grid-columns;
+
+                    BrowseTouchArea { scrolled(delta) => { root.library-scrolled(delta); } }
+
+                    for slot in self.slots: CoverCard {
+                        private property <GameEntry> game: root.games[self.index];
+                        index: root.window-index(parent.first-row * root.grid-columns, slot, parent.slots);
+                        title: self.game.title;
+                        cover: self.game.cover;
+                        has-cover: self.game.has-cover;
+                        icon: self.game.icon;
+                        has-icon: self.game.has-icon;
+                        favorite: self.game.favorite;
+                        selected: self.index == root.selected-index;
+                        visible: self.index < root.games.length && self.y + self.height > 0px && self.y < parent.height;
+                        width: 188px * root.design-scale;
+                        height: 262px * root.design-scale;
+                        x: (parent.width - (root.grid-columns - 1) * root.grid-pitch-x - self.width) / 2
+                            + Math.mod(self.index, root.grid-columns) * root.grid-pitch-x;
+                        y: parent.top-inset + Math.floor(self.index / root.grid-columns) * root.grid-pitch-y
+                            - parent.scroll-y;
+                        transform-scale: self.selected ? 1.045 : 1.0;
+                        z: self.selected ? 10 : 1;
+                        animate transform-scale { duration: 135ms; easing: ease-out; }
+                        scrolled(delta) => { root.library-scrolled(delta); }
+                        activated(i) => {
+                            root.selected-index = i;
+                            root.game-activated(i);
+                        }
+                    }
+                }
+
+                // ---- Empty library state ------------------------------------
+                if root.games.length == 0 && root.section-index != 4: Rectangle {
+                    height: 200px;
+                    y: parent.height * 0.5 - 100px;
+                    VerticalLayout {
+                        alignment: center;
+                        spacing: 10px;
+                        Text {
+                            text: root.search-query != "" ? "No matching games"
+                                : root.section-index == 2 ? "No favorites yet"
+                                : root.section-index == 3 ? "No recently played games"
+                                : "No games found yet";
+                            color: nxe-theme.text-secondary;
+                            font-size: 24px;
+                            horizontal-alignment: center;
+                        }
+                        Text {
+                            text: root.search-query != "" ? "Try a different title or Title ID."
+                                : root.section-index == 2 ? "Favorite a game from its details page."
+                                : root.section-index == 3 ? "Games appear here after you launch them."
+                                : "Add a library folder in Settings.";
+                            color: nxe-theme.text-muted;
+                            font-size: 16px;
+                            horizontal-alignment: center;
+                        }
+                    }
+                }
+
+                // ---- Settings page -------------------------------------------
+                // Grouped, centered column: consistent row metrics and group
+                // headers instead of a flat full-width banner. Focus indices
+                // 0..4 stay in visual order (0 xenia | 1-3 library | 4 exit).
+                if root.section-index == 4 && !root.xs-open: Rectangle {
+                    width: parent.width;
+                    height: parent.height;
+
+                    Rectangle {
+                        width: Math.min(940px * root.modal-scale, parent.width * 0.92);
+                        height: 100%;
+                        x: (parent.width - self.width) / 2;
+
+                        // Scrollable: the grouped rows outgrow short windows.
+                        settings-scroll := Flickable {
+                        content-width: self.width;
+                        property <int> focused-row: root.settings-focus;
+                        changed focused-row => {
+                            if self.focused-row >= 0 {
+                                // 2-6 and 15-17 were the global Xenia rows, now on their own page.
+                                let top = [emulator-setting.y, xenia-settings-setting.y, xenia-settings-setting.y,
+                                    xenia-settings-setting.y, xenia-settings-setting.y, xenia-settings-setting.y, xenia-settings-setting.y,
+                                    add-folder-setting.y, rescan-setting.y, sort-setting.y, exit-setting.y,
+                                    build-setting.y, canary-update-setting.y, edge-update-setting.y, profile-setting.y,
+                                    xenia-settings-setting.y, xenia-settings-setting.y, xenia-settings-setting.y,
+                                    player-profile-setting.y, theme-setting.y, steam-setting.y,
+                                backup-profile-setting.y, import-profile-setting.y, gamerpic-setting.y,
+                                sounds-setting.y][self.focused-row];
+                                let margin = 12px * root.modal-scale;
+                                let below = top + 64px * root.modal-scale + margin - self.height;
+                                let above = top - margin;
+                                let offset = Math.max(below, Math.min(above, -self.content-y));
+                                self.content-y = -Math.max(0px, Math.min(offset, self.content-height - self.height));
+                            }
+                        }
+                        VerticalLayout {
+                            spacing: 12px * root.modal-scale;
+
+                            Rectangle {
+                                height: 26px * root.modal-scale;
+                                HorizontalLayout {
+                                    Text {
+                                        text: "EMULATOR";
+                                        color: nxe-theme.green-label;
+                                        font-size: 13px * root.modal-scale;
+                                        font-weight: 700;
+                                        vertical-alignment: center;
+                                    }
+                                }
+                            }
+                            // Row 0 — Xenia Canary: status + contextual action.
+                            // Nothing configured → the row (and A) kicks off the
+                            // seamless download of the latest official build;
+                            // configured → it opens the file picker. Mouse users
+                            // get explicit Download / Browse / Change buttons.
+                            emulator-setting := Rectangle {
+                                height: 60px * root.modal-scale;
+                                border-radius: 8px * root.modal-scale;
+                                background: nxe-theme.bg-deep-alt;
+                                border-width: root.settings-focus == 0 ? 2px * root.modal-scale : 0px * root.modal-scale;
+                                border-color: nxe-theme.green-bright;
+                                animate border-width { duration: 120ms; }
+
+                                // Row-level click = contextual primary action.
+                                // Declared first so the buttons below stay on top.
+                                TouchArea {
+                                    clicked => {
+                                        root.settings-focus = 0;
+                                        if root.xenia-path == "" && !root.xenia-downloading {
+                                            root.download-xenia();
+                                        } else {
+                                            root.choose-xenia();
+                                        }
+                                    }
+                                }
+
+                                HorizontalLayout {
+                                    // Fill the row so cross-axis placement is
+                                    // deterministic; fixed-height children
+                                    // would otherwise sit on the top border.
+                                    height: 100%;
+                                    padding-left: 16px * root.modal-scale;
+                                    padding-right: 18px * root.modal-scale;
+                                    spacing: 10px * root.modal-scale;
+
+                                    VerticalLayout {
+                                        horizontal-stretch: 1;
+                                        alignment: center;
+                                        spacing: 2px * root.modal-scale;
+                                        Text {
+                                            text: root.xenia-build;
+                                            color: nxe-theme.text-secondary;
+                                            font-size: 16px * root.modal-scale;
+                                        }
+                                        Text {
+                                            text: root.xenia-path != "" ? root.xenia-path
+                                                : root.xenia-downloading ? root.xenia-download-status
+                                                : "Not found — download it to play your games";
+                                            color: root.xenia-path != "" ? nxe-theme.text-primary : nxe-theme.text-muted;
+                                            font-size: 13px * root.modal-scale;
+                                            wrap: no-wrap;
+                                            overflow: elide;
+                                        }
+                                    }
+
+                                    // Downloading: live progress bar.
+                                    if root.xenia-downloading: Rectangle {
+                                        width: 200px * root.modal-scale;
+                                        height: 34px * root.modal-scale;
+                                        VerticalLayout {
+                                            alignment: center;
+                                            Rectangle {
+                                                height: 6px * root.modal-scale;
+                                                border-radius: 3px * root.modal-scale;
+                                                background: nxe-theme.bg-deep-alt;
+                                                Rectangle {
+                                                    width: root.xenia-download-progress * parent.width;
+                                                    height: 100%;
+                                                    border-radius: 3px * root.modal-scale;
+                                                    background: nxe-theme.green-bright;
+                                                    animate width { duration: 150ms; }
+                                                }
+                                            }
+                                        }
+                                    }
+
+                                    // Not configured, idle: Download + Browse.
+                                    if root.xenia-path == "" && !root.xenia-downloading: VerticalLayout {
+                                        height: 100%;
+                                        alignment: center;
+                                        HorizontalLayout {
+                                            spacing: 6px * root.modal-scale;
+                                            alignment: center;
+                                        Rectangle {
+                                            height: 34px * root.modal-scale;
+                                            width: 104px * root.modal-scale;
+                                            border-radius: 6px * root.modal-scale;
+                                            background: nxe-theme.green;
+                                            HorizontalLayout {
+                                                height: 100%;
+                                                alignment: center;
+                                                Text {
+                                                    vertical-alignment: center;
+                                                    text: "Download";
+                                                    color: nxe-theme.bg-deep;
+                                                    font-size: 14px * root.modal-scale;
+                                                    font-weight: 700;
+                                                }
+                                            }
+                                            TouchArea {
+                                                clicked => { root.settings-focus = 0; root.download-xenia(); }
+                                            }
+                                        }
+                                        Rectangle {
+                                            height: 34px * root.modal-scale;
+                                            width: 88px * root.modal-scale;
+                                            border-radius: 6px * root.modal-scale;
+                                            background: nxe-theme.bg-panel-strong;
+                                            border-width: 1px * root.modal-scale;
+                                            border-color: nxe-theme.green-label;
+                                            HorizontalLayout {
+                                                height: 100%;
+                                                alignment: center;
+                                                Text {
+                                                    vertical-alignment: center;
+                                                    text: "Browse…";
+                                                    color: nxe-theme.silver-tone;
+                                                    font-size: 14px * root.modal-scale;
+                                                }
+                                            }
+                                            TouchArea {
+                                                clicked => { root.settings-focus = 0; root.choose-xenia(); }
+                                            }
+                                        }
+                                        }
+                                    }
+
+                                    // Configured, idle: Change…
+                                    if root.xenia-path != "" && !root.xenia-downloading: VerticalLayout {
+                                        height: 100%;
+                                        alignment: center;
+                                        Rectangle {
+                                        height: 34px * root.modal-scale;
+                                        width: 92px * root.modal-scale;
+                                        border-radius: 6px * root.modal-scale;
+                                        background: nxe-theme.bg-panel-strong;
+                                        border-width: 1px * root.modal-scale;
+                                        border-color: nxe-theme.green-label;
+                                        HorizontalLayout {
+                                            height: 100%;
+                                            alignment: center;
+                                            Text {
+                                                vertical-alignment: center;
+                                                text: "Change…";
+                                                color: nxe-theme.silver-tone;
+                                                font-size: 14px * root.modal-scale;
+                                            }
+                                        }
+                                        TouchArea {
+                                            clicked => { root.settings-focus = 0; root.choose-xenia(); }
+                                        }
+                                    }
+                                    }
+                                }
+                            }
+
+                            Rectangle {
+                                height: 14px * root.modal-scale;
+                                background: transparent;
+                            }
+                            build-setting := OverrideRow {
+                                scale: root.modal-scale;
+                                label: "Switch emulator";
+                                value: root.xenia-build;
+                                focused: root.settings-focus == 11;
+                                row-index: 11;
+                                click-activates: true;
+                                activated => { root.extra-setting-activated(self.row-index); }
+                            }
+                            canary-update-setting := OverrideRow {
+                                scale: root.modal-scale;
+                                label: "Update Xenia Canary";
+                                value: root.updating-build == "Xenia Canary" ? root.xenia-download-status : root.canary-update;
+                                focused: root.settings-focus == 12;
+                                row-index: 12;
+                                click-activates: true;
+                                activated => { root.extra-setting-activated(self.row-index); }
+                            }
+                            edge-update-setting := OverrideRow {
+                                scale: root.modal-scale;
+                                label: "Update Xenia Edge";
+                                value: root.updating-build == "Xenia Edge" ? root.xenia-download-status : root.edge-update;
+                                focused: root.settings-focus == 13;
+                                row-index: 13;
+                                click-activates: true;
+                                activated => { root.extra-setting-activated(self.row-index); }
+                            }
+                            profile-setting := OverrideRow {
+                                scale: root.modal-scale;
+                                label: "Create offline Xbox profile";
+                                value: "Create";
+                                focused: root.settings-focus == 14;
+                                row-index: 14;
+                                click-activates: true;
+                                activated => { root.extra-setting-activated(self.row-index); }
+                            }
+                            player-profile-setting := OverrideRow {
+                                scale: root.modal-scale;
+                                label: "Player 1 profile";
+                                value: root.offline-profile;
+                                focused: root.settings-focus == 18;
+                                row-index: 18;
+                                click-activates: true;
+                                activated => { root.extra-setting-activated(self.row-index); }
+                            }
+                            gamerpic-setting := OverrideRow {
+                                scale: root.modal-scale;
+                                label: "Gamer picture";
+                                value: root.gamerpic-name;
+                                focused: root.settings-focus == 23;
+                                row-index: 23;
+                                click-activates: true;
+                                activated => { root.extra-setting-activated(self.row-index); }
+                            }
+                            backup-profile-setting := OverrideRow {
+                                scale: root.modal-scale;
+                                label: "Back up profile (zip)";
+                                value: root.backup-profile-name;
+                                focused: root.settings-focus == 21;
+                                row-index: 21;
+                                click-activates: true;
+                                activated => { root.extra-setting-activated(self.row-index); }
+                            }
+                            import-profile-setting := OverrideRow {
+                                scale: root.modal-scale;
+                                label: "Import profile";
+                                value: "From a zip";
+                                focused: root.settings-focus == 22;
+                                row-index: 22;
+                                click-activates: true;
+                                activated => { root.extra-setting-activated(self.row-index); }
+                            }
+                            xenia-settings-setting := OverrideRow {
+                                scale: root.modal-scale;
+                                label: "Xenia settings";
+                                value: root.xs-count;
+                                focused: root.settings-focus == 1;
+                                row-index: 1;
+                                click-activates: true;
+                                activated => { root.extra-setting-activated(self.row-index); }
+                            }
+                            steam-setting := OverrideRow {
+                                scale: root.modal-scale;
+                                label: "Steam shortcut";
+                                value: root.steam-status;
+                                focused: root.settings-focus == 20;
+                                row-index: 20;
+                                click-activates: true;
+                                activated => { root.extra-setting-activated(self.row-index); }
+                            }
+                            Rectangle {
+                                height: 26px * root.modal-scale;
+                                HorizontalLayout {
+                                    Text {
+                                        text: "LIBRARY";
+                                        color: nxe-theme.green-label;
+                                        font-size: 13px * root.modal-scale;
+                                        font-weight: 700;
+                                        vertical-alignment: center;
+                                    }
+                                }
+                            }
+                            add-folder-setting := Rectangle {
+                                height: 52px * root.modal-scale;
+                                border-radius: 8px * root.modal-scale;
+                                background: nxe-theme.bg-deep-alt;
+                                border-width: root.settings-focus == 7 ? 2px * root.modal-scale : 0px * root.modal-scale;
+                                border-color: nxe-theme.green-bright;
+                                animate border-width { duration: 120ms; }
+                                HorizontalLayout {
+                                    padding-left: 16px * root.modal-scale;
+                                    padding-right: 16px * root.modal-scale;
+                                    spacing: 12px * root.modal-scale;
+                                    alignment: space-between;
+                                    Text {
+                                        text: "Add library folder…";
+                                        color: nxe-theme.text-secondary;
+                                        font-size: 16px * root.modal-scale;
+                                        vertical-alignment: center;
+                                    }
+                                    Text {
+                                        text: "+";
+                                        color: nxe-theme.green-bright;
+                                        font-size: 20px * root.modal-scale;
+                                        vertical-alignment: center;
+                                    }
+                                }
+                                TouchArea { clicked => { root.settings-focus = 7; root.choose-library-folder(); } }
+                            }
+                            rescan-setting := Rectangle {
+                                height: 52px * root.modal-scale;
+                                border-radius: 8px * root.modal-scale;
+                                background: nxe-theme.bg-deep-alt;
+                                border-width: root.settings-focus == 8 ? 2px * root.modal-scale : 0px * root.modal-scale;
+                                border-color: nxe-theme.green-bright;
+                                animate border-width { duration: 120ms; }
+                                HorizontalLayout {
+                                    padding-left: 16px * root.modal-scale;
+                                    padding-right: 16px * root.modal-scale;
+                                    spacing: 12px * root.modal-scale;
+                                    alignment: space-between;
+                                    Text {
+                                        text: "Rescan library";
+                                        color: nxe-theme.text-secondary;
+                                        font-size: 16px * root.modal-scale;
+                                        vertical-alignment: center;
+                                    }
+                                    Text {
+                                        text: root.library-count-text;
+                                        color: nxe-theme.green-bright;
+                                        font-size: 14px * root.modal-scale;
+                                        vertical-alignment: center;
+                                    }
+                                }
+                                TouchArea { clicked => { root.settings-focus = 8; root.rescan-library(); } }
+                            }
+                            sort-setting := Rectangle {
+                                height: 52px * root.modal-scale;
+                                border-radius: 8px * root.modal-scale;
+                                background: nxe-theme.bg-deep-alt;
+                                border-width: root.settings-focus == 9 ? 2px * root.modal-scale : 0px * root.modal-scale;
+                                border-color: nxe-theme.green-bright;
+                                animate border-width { duration: 120ms; }
+                                HorizontalLayout {
+                                    padding-left: 16px * root.modal-scale;
+                                    padding-right: 16px * root.modal-scale;
+                                    spacing: 12px * root.modal-scale;
+                                    alignment: space-between;
+                                    Text {
+                                        text: "Library sort";
+                                        color: nxe-theme.text-secondary;
+                                        font-size: 16px * root.modal-scale;
+                                        vertical-alignment: center;
+                                    }
+                                    Text {
+                                        text: root.sort-mode-text;
+                                        color: nxe-theme.green-bright;
+                                        font-size: 14px * root.modal-scale;
+                                        vertical-alignment: center;
+                                    }
+                                }
+                                TouchArea { clicked => { root.settings-focus = 9; root.cycle-sort(); } }
+                            }
+                            Rectangle {
+                                height: 26px * root.modal-scale;
+                                HorizontalLayout {
+                                    Text {
+                                        text: "FOLDER PATHS";
+                                        color: nxe-theme.green-label;
+                                        font-size: 13px * root.modal-scale;
+                                        font-weight: 700;
+                                        vertical-alignment: center;
+                                    }
+                                }
+                            }
+                            Rectangle {
+                                // All configured folders, full paths, one
+                                // wrapped block — auto height, never
+                                // truncated, no scroll needed to read them.
+                                border-radius: 8px * root.modal-scale;
+                                background: nxe-theme.bg-deep-alt;
+                                HorizontalLayout {
+                                    padding: 12px * root.modal-scale;
+                                    Text {
+                                        text: root.library-paths-text;
+                                        color: nxe-theme.text-secondary;
+                                        font-size: 14px * root.modal-scale;
+                                        wrap: word-wrap;
+                                        vertical-alignment: center;
+                                    }
+                                }
+                            }
+
+                            Rectangle {
+                                height: 14px * root.modal-scale;
+                                background: transparent;
+                            }
+                            Rectangle {
+                                height: 26px * root.modal-scale;
+                                HorizontalLayout {
+                                    Text {
+                                        text: "CONTROLS";
+                                        color: nxe-theme.green-label;
+                                        font-size: 13px * root.modal-scale;
+                                        font-weight: 700;
+                                        vertical-alignment: center;
+                                    }
+                                }
+                            }
+                            exit-setting := Rectangle {
+                                height: 52px * root.modal-scale;
+                                border-radius: 8px * root.modal-scale;
+                                background: nxe-theme.bg-deep-alt;
+                                border-width: root.settings-focus == 10 ? 2px * root.modal-scale : 0px * root.modal-scale;
+                                border-color: nxe-theme.green-bright;
+                                animate border-width { duration: 120ms; }
+                                HorizontalLayout {
+                                    padding-left: 16px * root.modal-scale;
+                                    padding-right: 16px * root.modal-scale;
+                                    spacing: 12px * root.modal-scale;
+                                    alignment: space-between;
+                                    Text {
+                                        text: "Game exit combo (hold in-game)";
+                                        color: nxe-theme.text-secondary;
+                                        font-size: 16px * root.modal-scale;
+                                        vertical-alignment: center;
+                                    }
+                                    Text {
+                                        text: root.exit-combo;
+                                        color: nxe-theme.green-bright;
+                                        font-size: 14px * root.modal-scale;
+                                        vertical-alignment: center;
+                                    }
+                                }
+                                TouchArea { clicked => { root.settings-focus = 10; root.cycle-exit-combo(); } }
+                            }
+                            Rectangle {
+                                height: 26px * root.modal-scale;
+                                HorizontalLayout {
+                                    Text {
+                                        text: "APPEARANCE";
+                                        color: nxe-theme.green-label;
+                                        font-size: 13px * root.modal-scale;
+                                        font-weight: 700;
+                                        vertical-alignment: center;
+                                    }
+                                }
+                            }
+                            theme-setting := OverrideRow {
+                                scale: root.modal-scale;
+                                label: "Dashboard theme";
+                                value: nxe-theme.silver ? "Silver" : "Dark";
+                                focused: root.settings-focus == 19;
+                                row-index: 19;
+                                click-activates: true;
+                                activated => { root.extra-setting-activated(self.row-index); }
+                            }
+                            sounds-setting := OverrideRow {
+                                scale: root.modal-scale;
+                                label: "Interface sounds";
+                                value: root.ui-sounds;
+                                focused: root.settings-focus == 24;
+                                row-index: 24;
+                                click-activates: true;
+                                activated => { root.extra-setting-activated(self.row-index); }
+                            }
+                        }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Button hints, bottom right, with the pad's real button colors.
+        if !root.details-open && !root.xs-open: HorizontalLayout {
+            height: 30px * root.design-scale;
+            // The Guide brings its own hints; its scrim is see-through.
+            opacity: 1 - root.guide-progress;
+            padding-right: 40px * root.design-scale;
+            spacing: 22px * root.design-scale;
+            alignment: end;
+
+            if root.section-index != 4 && root.games.length > 0: FooterHint {
+                scale: root.design-scale;
+                key-label: root.native-controller-supported ? "A" : "Enter";
+                label: "Details";
+            }
+            if root.section-index == 0 && root.games.length > 0 && root.native-controller-supported: FooterHint {
+                scale: root.design-scale;
+                key-label: "START";
+                label: "Play";
+            }
+            if root.section-index == 4: FooterHint {
+                scale: root.design-scale;
+                key-label: root.native-controller-supported ? "A" : "Enter";
+                label: "Select";
+            }
+            if root.section-index != 4: FooterHint {
+                scale: root.design-scale;
+                key-label: "Y";
+                label: "Search";
+                interactive: true;
+                clicked => { root.search-open = true; }
+            }
+            if root.show-view-toggle: FooterHint {
+                scale: root.design-scale;
+                key-label: root.native-controller-supported ? "START" : "V";
+                label: "View";
+            }
+            FooterHint {
+                scale: root.design-scale;
+                key-label: root.native-controller-supported ? "LB RB" : "Tab";
+                label: "Sections";
+            }
+            FooterHint {
+                scale: root.design-scale;
+                key-label: root.native-controller-supported ? "BACK" : "G";
+                label: "Guide";
+                interactive: true;
+                clicked => { root.guide-requested(); }
+            }
+            FooterHint {
+                scale: root.design-scale;
+                key-label: root.native-controller-supported ? "B" : "Esc";
+                label: root.search-query != "" && root.section-index != 4 ? "Clear search"
+                    : root.section-index == 0 ? "Exit" : "Back";
+                interactive: true;
+                clicked => { root.back-requested(); }
+            }
+        }
+    }
+
+    // ---- Game page ---------------------------------------------------------
+    if root.details-open && root.section-index != 4 && root.games.length > 0: GamePage {
+        x: 0px;
+        y: 0px;
+        width: root.width;
+        height: root.height;
+        game: root.hero-game;
+        s: root.design-scale;
+        focus-index: root.details-focus;
+        tab: root.details-tab;
+        controller: root.native-controller-supported;
+        achievements: root.achievements;
+        ach-state: root.ach-state;
+        ach-unlocked: root.ach-unlocked;
+        ach-count: root.ach-count;
+        ach-score: root.ach-score;
+        ach-score-total: root.ach-score-total;
+        kicker: root.hero-kicker
+            + (root.hero-tiles.length > 1 ? " · \{root.hero-selected + 1} / \{root.hero-tiles.length}" : "");
+        play => { root.launch-selected(); }
+        favorite => { root.favorite-toggled(root.details-sel); }
+        artwork => { root.import-cover(root.details-sel); }
+        tab-clicked(i) => { root.details-tab-clicked(i); }
+        row-clicked(i) => { root.row-clicked(i); }
+    }
+
+    if root.xs-open && root.section-index == 4: XeniaSettingsPage {
+        x: 0px;
+        y: 0px;
+        width: root.width;
+        height: root.height;
+        rows: root.xs-rows;
+        tab: root.xs-tab;
+        focus-index: root.xs-focus;
+        s: root.design-scale;
+        controller: root.native-controller-supported;
+        build: root.xs-build;
+        summary: root.xs-summary;
+        tab-clicked(i) => { root.xs-tab-clicked(i); }
+        row-clicked(i) => { root.xs-row-clicked(i); }
+        reset => { root.xs-reset(); }
+    }
+
+    // ---- Search overlay ----------------------------------------------------
+    if root.search-open || root.profile-open || root.search-progress > 0: Rectangle {
+        background: nxe-theme.bg-deep.with-alpha(root.search-progress * 0.82);
+        TouchArea {
+            enabled: root.search-open || root.profile-open;
+            clicked => { root.search-cancelled(); }
+        }
+        search-panel := Rectangle {
+            private property <float> scale: Math.min(2.6, Math.min(root.width / 760px, root.height / 620px));
+            width: 630px * self.scale;
+            height: (root.profile-entry ? 473px : 443px) * self.scale;
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2 + (1 - root.search-progress) * 20px * self.scale;
+            opacity: root.search-progress;
+            visible: root.search-open || root.profile-open || root.search-progress > 0;
+            border-radius: 16px * self.scale;
+            border-width: 1px;
+            border-color: nxe-theme.green-dim;
+            background: @linear-gradient(175deg, nxe-theme.bg-panel-strong, nxe-theme.bg-deep);
+            TouchArea {}
+            VerticalLayout {
+                padding: 28px * search-panel.scale;
+                spacing: 12px * search-panel.scale;
+                alignment: start;
+                HorizontalLayout {
+                    height: 26px * search-panel.scale;
+                    alignment: space-between;
+                    Text {
+                        text: root.profile-entry ? "Create offline Xbox profile" : "Search library";
+                        color: nxe-theme.text-primary;
+                        font-size: 23px * search-panel.scale;
+                        font-weight: 700;
+                        vertical-alignment: center;
+                    }
+                    Text {
+                        text: root.profile-entry ? "B / Esc to cancel" : root.search-query == "" ? "B / Esc to close"
+                            : root.games.length == 1 ? "1 match" : "\{root.games.length} matches";
+                        color: nxe-theme.text-secondary;
+                        font-size: 14px * search-panel.scale;
+                        vertical-alignment: center;
+                    }
+                }
+                Rectangle {
+                    height: 48px * search-panel.scale;
+                    border-radius: 8px * search-panel.scale;
+                    background: nxe-theme.bg-deep-alt;
+                    border-width: 1px;
+                    border-color: nxe-theme.green-dim;
+                    Text {
+                        x: 14px * search-panel.scale;
+                        width: parent.width - 28px * search-panel.scale;
+                        text: root.profile-entry
+                            ? (root.profile-name == "" ? "Gamertag" : root.profile-name)
+                            : (root.search-query == "" ? "Game title or Title ID" : root.search-query);
+                        color: (root.profile-entry ? root.profile-name == "" : root.search-query == "")
+                            ? nxe-theme.text-muted : nxe-theme.text-primary;
+                        font-size: 19px * search-panel.scale;
+                        vertical-alignment: center;
+                        overflow: elide;
+                    }
+                }
+                if root.profile-entry: Text {
+                    text: root.profile-message;
+                    height: 18px * search-panel.scale;
+                    color: nxe-theme.text-secondary;
+                    font-size: 13px * search-panel.scale;
+                    overflow: elide;
+                }
+                OnScreenKeyboard {
+                    done-label: root.profile-entry ? "CREATE" : "DONE";
+                    height: 272px * search-panel.scale;
+                    scale: search-panel.scale;
+                    focus-index: root.kb-focus;
+                    char-typed(ch) => { root.keyboard-char(ch); }
+                    done => {
+                        if root.profile-open {
+                            root.profile-submit();
+                        } else {
+                            root.search-open = false;
+                            root.search-submitted(root.search-query);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // ---- Guide: a blade from the left over the dimmed, blurred dashboard ---
+    if root.guide-open || root.guide-progress > 0: Rectangle {
+        private property <float> s: root.design-scale;
+        if root.show-art: Image {
+            source: root.bg-blur;
+            width: root.width;
+            height: root.height;
+            image-fit: ImageFit.cover;
+            opacity: root.guide-progress * nxe-theme.art-opacity;
+        }
+        Rectangle {
+            opacity: root.guide-progress;
+            background: @linear-gradient(90deg, nxe-theme.guide-scrim-a 0%, nxe-theme.guide-scrim-b 60%, nxe-theme.guide-scrim-c 100%);
+        }
+        TouchArea {
+            enabled: root.guide-open;
+            clicked => { root.guide-open = false; }
+        }
+        HorizontalLayout {
+            x: parent.width - self.width - 40px * parent.s;
+            y: parent.height - 30px * parent.s - 24px;
+            width: self.preferred-width;
+            height: 30px * parent.s;
+            spacing: 22px * parent.s;
+            opacity: root.guide-progress;
+            FooterHint { scale: root.design-scale; key-label: root.native-controller-supported ? "A" : "Enter"; label: "Select"; }
+            FooterHint { scale: root.design-scale; key-label: root.native-controller-supported ? "LB RB" : "Tab"; label: "Tabs"; }
+            FooterHint { scale: root.design-scale; key-label: root.native-controller-supported ? "B" : "Esc"; label: "Close"; }
+        }
+
+        guide-panel := Rectangle {
+            private property <float> s: root.design-scale;
+            width: Math.min(420px * self.s, root.width * 0.45);
+            height: root.height;
+            x: (root.guide-progress - 1) * self.width;
+            background: @linear-gradient(180deg, nxe-theme.guide-top 0%, nxe-theme.guide-bottom 100%);
+            drop-shadow-color: nxe-theme.tile-shadow;
+            drop-shadow-blur: 50px * self.s;
+            drop-shadow-offset-x: 18px * self.s;
+            TouchArea { enabled: root.guide-open; }
+            Rectangle {
+                x: parent.width - 1px;
+                width: 1px;
+                background: nxe-theme.guide-edge;
+            }
+
+            VerticalLayout {
+                alignment: start;
+
+                // Profile card.
+                Rectangle {
+                    height: 122px * guide-panel.s;
+                    background: @linear-gradient(180deg, nxe-theme.glow.with-alpha(0.16) 0%, nxe-theme.glow.with-alpha(0) 100%);
+                    HorizontalLayout {
+                        padding-left: 32px * guide-panel.s;
+                        padding-right: 24px * guide-panel.s;
+                        padding-top: 30px * guide-panel.s;
+                        padding-bottom: 20px * guide-panel.s;
+                        spacing: 16px * guide-panel.s;
+                        alignment: start;
+                        VerticalLayout {
+                            alignment: center;
+                            Rectangle {
+                                width: 64px * guide-panel.s;
+                                height: 64px * guide-panel.s;
+                                border-radius: 14px * guide-panel.s;
+                                background: @linear-gradient(160deg, nxe-theme.orb-mid 0%, nxe-theme.orb-dark 100%);
+                                drop-shadow-color: nxe-theme.glow-shadow.with-alpha(0.35);
+                                drop-shadow-blur: 24px * guide-panel.s;
+                                if !root.has-gamerpic: GuideIcon {
+                                    x: (parent.width - self.width) / 2;
+                                    y: (parent.height - self.height) / 2;
+                                    scale: guide-panel.s * 1.7;
+                                    icon: Icons.person;
+                                    tint: nxe-theme.guide-pick-text;
+                                }
+                                if root.has-gamerpic: Rectangle {
+                                    border-radius: parent.border-radius;
+                                    clip: true;
+                                    Image {
+                                        width: parent.width;
+                                        height: parent.height;
+                                        source: root.gamerpic;
+                                        image-fit: cover;
+                                    }
+                                }
+                                Rectangle {
+                                    border-radius: parent.border-radius;
+                                    border-width: 2px;
+                                    border-color: nxe-theme.avatar-ring;
+                                }
+                            }
+                        }
+                        VerticalLayout {
+                            alignment: center;
+                            spacing: 2px * guide-panel.s;
+                            Text {
+                                text: root.player-name;
+                                color: nxe-theme.text-primary;
+                                font-size: 22px * guide-panel.s;
+                                font-weight: 600;
+                                overflow: elide;
+                            }
+                            if root.profile-stats != "": Text {
+                                text: root.profile-stats;
+                                color: nxe-theme.text-secondary;
+                                font-size: 13px * guide-panel.s;
+                            }
+                            if root.last-played-text != "": Text {
+                                text: "Last played: " + root.last-played-text;
+                                color: nxe-theme.accent;
+                                font-size: 13px * guide-panel.s;
+                                overflow: elide;
+                            }
+                        }
+                    }
+                }
+
+                // Tabs.
+                HorizontalLayout {
+                    height: 50px * guide-panel.s;
+                    padding-left: 32px * guide-panel.s;
+                    padding-right: 32px * guide-panel.s;
+                    padding-bottom: 8px * guide-panel.s;
+                    spacing: 18px * guide-panel.s;
+                    alignment: start;
+                    VerticalLayout {
+                        alignment: center;
+                        ButtonGlyph { key-label: root.native-controller-supported ? "LB" : "⇧Tab"; scale: guide-panel.s; }
+                    }
+                    for tab[i] in ["Games", "Emulator", "System"]: Rectangle {
+                        width: tab-label.preferred-width;
+                        tab-label := Text {
+                            text: tab;
+                            color: i == root.guide-tab ? nxe-theme.text-primary
+                                : tab-hit.has-hover ? nxe-theme.text-secondary : nxe-theme.channel-dim;
+                            font-size: 17px * guide-panel.s;
+                            font-weight: i == root.guide-tab ? 600 : 400;
+                            vertical-alignment: center;
+                        }
+                        Rectangle {
+                            y: parent.height - 6px * guide-panel.s;
+                            height: 2px * guide-panel.s;
+                            background: i == root.guide-tab ? nxe-theme.glow : transparent;
+                        }
+                        tab-hit := TouchArea {
+                            enabled: root.guide-open;
+                            clicked => {
+                                root.guide-tab = i;
+                                root.guide-focus = 0;
+                            }
+                        }
+                    }
+                    VerticalLayout {
+                        alignment: center;
+                        ButtonGlyph { key-label: root.native-controller-supported ? "RB" : "Tab"; scale: guide-panel.s; }
+                    }
+                }
+                Rectangle {
+                    height: 1px;
+                    background: nxe-theme.divider;
+                }
+
+                // Rows of the current tab.
+                VerticalLayout {
+                    padding-left: 18px * guide-panel.s;
+                    padding-right: 18px * guide-panel.s;
+                    padding-top: 14px * guide-panel.s;
+                    padding-bottom: 14px * guide-panel.s;
+                    spacing: 4px * guide-panel.s;
+                    alignment: start;
+                    for item[i] in root.guide-items[root.guide-tab]: guide-row := Rectangle {
+                        private property <bool> picked: i == root.guide-focus;
+                        height: 50px * guide-panel.s;
+                        border-radius: 8px * guide-panel.s;
+                        background: self.picked
+                            ? @linear-gradient(90deg, nxe-theme.guide-pick-start 0%, nxe-theme.guide-pick-end 100%)
+                            : row-hit.has-hover ? nxe-theme.chip : transparent;
+                        drop-shadow-color: self.picked ? nxe-theme.glow-shadow.with-alpha(0.35) : transparent;
+                        drop-shadow-blur: self.picked ? 18px * guide-panel.s : 0px;
+                        HorizontalLayout {
+                            padding-left: 16px * guide-panel.s;
+                            padding-right: 16px * guide-panel.s;
+                            spacing: 14px * guide-panel.s;
+                            VerticalLayout {
+                                alignment: center;
+                                GuideIcon {
+                                    scale: guide-panel.s;
+                                    icon: item.icon;
+                                    tint: guide-row.picked ? nxe-theme.guide-pick-text : nxe-theme.text-secondary;
+                                }
+                            }
+                            Text {
+                                text: item.label;
+                                horizontal-stretch: 1;
+                                color: guide-row.picked ? nxe-theme.guide-pick-text : nxe-theme.text-primary;
+                                font-size: 17px * guide-panel.s;
+                                font-weight: guide-row.picked ? 600 : 400;
+                                vertical-alignment: center;
+                                overflow: elide;
+                            }
+                            if item.value != "": Text {
+                                text: item.value;
+                                max-width: 150px * guide-panel.s;
+                                color: guide-row.picked ? nxe-theme.guide-pick-text : nxe-theme.text-muted;
+                                font-size: 13px * guide-panel.s;
+                                horizontal-alignment: right;
+                                vertical-alignment: center;
+                                overflow: elide;
+                            }
+                            if root.guide-tab == 0 && i == 5: VerticalLayout {
+                                alignment: center;
+                                ButtonGlyph { key-label: "Y"; scale: guide-panel.s; }
+                            }
+                        }
+                        row-hit := TouchArea {
+                            enabled: root.guide-open;
+                            clicked => {
+                                root.guide-focus = i;
+                                root.guide-activated(i);
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Footer: controller status and clock.
+            Rectangle {
+                y: parent.height - self.height;
+                height: 60px * guide-panel.s;
+                Rectangle {
+                    height: 1px;
+                    y: 0px;
+                    background: nxe-theme.divider;
+                }
+                HorizontalLayout {
+                    padding-left: 32px * guide-panel.s;
+                    padding-right: 32px * guide-panel.s;
+                    alignment: space-between;
+                    Text {
+                        text: root.controller-text;
+                        color: nxe-theme.text-secondary;
+                        font-size: 13px * guide-panel.s;
+                        vertical-alignment: center;
+                    }
+                    Text {
+                        text: root.clock-text;
+                        color: nxe-theme.text-primary;
+                        font-size: 20px * guide-panel.s;
+                        font-weight: 300;
+                        vertical-alignment: center;
+                    }
+                }
+            }
+        }
+    }
+
+    // ---- Gamer picture picker --------------------------------------------------
+    if root.gp-open || root.gp-progress > 0: Rectangle {
+        background: nxe-theme.bg-deep.with-alpha(0.76 * root.gp-progress);
+        TouchArea {
+            clicked => { root.back-requested(); }
+        }
+
+        Rectangle {
+            private property <length> tile: 100px * root.modal-scale;
+            private property <length> gap: 14px * root.modal-scale;
+            private property <int> cols: 6;
+            private property <int> count: root.gp-pictures.length + 1;
+            width: self.cols * self.tile + (self.cols - 1) * self.gap + 56px * root.modal-scale;
+            height: 3 * self.tile + 2 * self.gap + 190px * root.modal-scale;
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2 + 10px * (1 - root.gp-progress) * root.modal-scale;
+            opacity: root.gp-progress;
+            border-radius: 12px * root.modal-scale;
+            border-width: 1px;
+            border-color: nxe-theme.green-dim;
+            background: @linear-gradient(165deg, nxe-theme.bg-panel-strong, nxe-theme.bg-deep);
+            TouchArea {}
+
+            Text {
+                x: 28px * root.modal-scale;
+                y: 22px * root.modal-scale;
+                text: "Choose a gamer picture";
+                color: nxe-theme.text-primary;
+                font-size: 24px * root.modal-scale;
+                font-weight: 700;
+            }
+            Text {
+                x: 28px * root.modal-scale;
+                y: 56px * root.modal-scale;
+                text: "Xenia shows it for this profile too.";
+                color: nxe-theme.text-secondary;
+                font-size: 14px * root.modal-scale;
+            }
+
+            for picture[i] in root.gp-pictures: Rectangle {
+                private property <bool> focused: root.gp-focus == i;
+                x: 28px * root.modal-scale + Math.mod(i, parent.cols) * (parent.tile + parent.gap);
+                y: 92px * root.modal-scale + Math.floor(i / parent.cols) * (parent.tile + parent.gap);
+                width: parent.tile;
+                height: parent.tile;
+                border-radius: 10px * root.modal-scale;
+                background: nxe-theme.tile-bg;
+                clip: true;
+                drop-shadow-color: self.focused ? nxe-theme.glow-shadow : transparent;
+                drop-shadow-blur: 18px * root.modal-scale;
+                Image {
+                    width: parent.width;
+                    height: parent.height;
+                    source: picture;
+                    image-fit: cover;
+                }
+                Rectangle {
+                    border-radius: parent.border-radius;
+                    border-width: parent.focused ? 4px * root.modal-scale : 1px;
+                    border-color: parent.focused ? nxe-theme.green-bright : nxe-theme.avatar-ring;
+                    animate border-width, border-color { duration: 110ms; }
+                }
+                if root.gp-current == i: Rectangle {
+                    x: parent.width - self.width - 6px * root.modal-scale;
+                    y: 6px * root.modal-scale;
+                    width: 22px * root.modal-scale;
+                    height: self.width;
+                    border-radius: self.width / 2;
+                    background: nxe-theme.green;
+                    Path {
+                        width: 14px * root.modal-scale;
+                        height: self.width;
+                        viewbox-width: 24;
+                        viewbox-height: 24;
+                        commands: "M 5 12 L 10 17 L 19 7";
+                        stroke: nxe-theme.on-green;
+                        stroke-width: 3px * root.modal-scale;
+                        fill: transparent;
+                    }
+                }
+                TouchArea {
+                    clicked => {
+                        root.gp-focus = i;
+                        root.gp-chosen(i);
+                    }
+                }
+            }
+
+            // "Your own picture": the tile after the gallery.
+            Rectangle {
+                private property <int> index: root.gp-pictures.length;
+                private property <bool> focused: root.gp-focus == self.index;
+                x: 28px * root.modal-scale + Math.mod(self.index, parent.cols) * (parent.tile + parent.gap);
+                y: 92px * root.modal-scale + Math.floor(self.index / parent.cols) * (parent.tile + parent.gap);
+                width: parent.tile;
+                height: parent.tile;
+                border-radius: 10px * root.modal-scale;
+                background: self.focused ? nxe-theme.green-faint : nxe-theme.bg-panel;
+                border-width: self.focused ? 4px * root.modal-scale : 1px;
+                border-color: self.focused ? nxe-theme.green-bright : nxe-theme.green-dim;
+                animate border-width, border-color, background { duration: 110ms; }
+                GuideIcon {
+                    x: (parent.width - self.width) / 2;
+                    y: 24px * root.modal-scale;
+                    scale: root.modal-scale * 1.6;
+                    icon: Icons.picture;
+                    tint: nxe-theme.text-primary;
+                }
+                Text {
+                    y: parent.height - 34px * root.modal-scale;
+                    width: parent.width;
+                    text: "Your own";
+                    color: nxe-theme.text-primary;
+                    font-size: 13px * root.modal-scale;
+                    horizontal-alignment: center;
+                }
+                if root.gp-current == -2: Rectangle {
+                    x: parent.width - self.width - 6px * root.modal-scale;
+                    y: 6px * root.modal-scale;
+                    width: 12px * root.modal-scale;
+                    height: self.width;
+                    border-radius: self.width / 2;
+                    background: nxe-theme.green;
+                }
+                TouchArea {
+                    clicked => {
+                        root.gp-focus = parent.index;
+                        root.gp-chosen(parent.index);
+                    }
+                }
+            }
+
+            HorizontalLayout {
+                x: 28px * root.modal-scale;
+                y: parent.height - 52px * root.modal-scale;
+                width: parent.width - 56px * root.modal-scale;
+                height: 24px * root.modal-scale;
+                spacing: 13px * root.modal-scale;
+                Text {
+                    text: root.gp-focus < root.gp-pictures.length ? root.gp-names[root.gp-focus]
+                        : "Use a picture from this PC";
+                    color: nxe-theme.text-primary;
+                    font-size: 16px * root.modal-scale;
+                    font-weight: 600;
+                    vertical-alignment: center;
+                    horizontal-stretch: 1;
+                }
+                FooterHint {
+                    scale: root.modal-scale;
+                    key-label: root.native-controller-supported ? "A / Enter" : "Enter";
+                    label: "Choose";
+                }
+                FooterHint {
+                    scale: root.modal-scale;
+                    key-label: root.native-controller-supported ? "B / Esc" : "Esc";
+                    label: "Back";
+                }
+            }
+        }
+    }
+
+    if root.exit-open || root.exit-progress > 0: Rectangle {
+        background: nxe-theme.bg-deep.with-alpha(0.76 * root.exit-progress);
+        TouchArea {
+            clicked => { root.exit-decided(false); }
+        }
+
+        exit-panel := Rectangle {
+            width: (root.exit-detail == "" ? 448px : 560px) * root.modal-scale;
+            height: (root.exit-detail == "" ? 178px : 236px) * root.modal-scale;
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2 + 10px * (1 - root.exit-progress) * root.modal-scale;
+            opacity: root.exit-progress;
+            border-radius: 12px * root.modal-scale;
+            border-width: 1px;
+            border-color: nxe-theme.green-dim;
+            background: @linear-gradient(165deg, nxe-theme.bg-panel-strong, nxe-theme.bg-deep);
+            TouchArea {}
+
+            VerticalLayout {
+                padding: 22px * root.modal-scale;
+                spacing: 13px * root.modal-scale;
+
+                Text {
+                    text: root.exit-title;
+                    color: nxe-theme.text-primary;
+                    font-size: (root.exit-detail == "" ? 27px : 22px) * root.modal-scale;
+                    font-weight: 700;
+                    vertical-alignment: center;
+                    overflow: elide;
+                }
+                if root.exit-detail != "": Text {
+                    text: root.exit-detail;
+                    color: nxe-theme.text-secondary;
+                    font-size: 14px * root.modal-scale;
+                    wrap: word-wrap;
+                    height: 44px * root.modal-scale;
+                }
+
+                HorizontalLayout {
+                    spacing: 10px * root.modal-scale;
+                    for label[i] in ["Yes", "No"]: Rectangle {
+                        private property <bool> focused: root.exit-yes-focused == (i == 0);
+                        height: 46px * root.modal-scale;
+                        min-width: 0px;
+                        preferred-width: 0px;
+                        horizontal-stretch: 1;
+                        border-radius: 7px * root.modal-scale;
+                        border-width: 1px;
+                        border-color: self.focused ? nxe-theme.green-bright : nxe-theme.green-dim;
+                        background: self.focused ? nxe-theme.green-faint
+                            : choice-hit.has-hover ? nxe-theme.bg-panel-strong : nxe-theme.bg-panel;
+                        animate border-color, background { duration: 110ms; }
+
+                        Text {
+                            text: label;
+                            color: nxe-theme.text-primary;
+                            font-size: 17px * root.modal-scale;
+                            font-weight: parent.focused ? 700 : 500;
+                            horizontal-alignment: center;
+                            vertical-alignment: center;
+                        }
+                        choice-hit := TouchArea {
+                            enabled: root.exit-open;
+                            clicked => { root.exit-decided(i == 0); }
+                        }
+                    }
+                }
+
+                HorizontalLayout {
+                    height: 22px * root.modal-scale;
+                    alignment: end;
+                    spacing: 13px * root.modal-scale;
+                    FooterHint {
+                        scale: root.modal-scale;
+                        key-label: root.native-controller-supported ? "A / Enter" : "Enter";
+                        label: "Select";
+                    }
+                    FooterHint {
+                        scale: root.modal-scale;
+                        key-label: root.native-controller-supported ? "B / Esc" : "Esc";
+                        label: "Cancel";
+                    }
+                }
+            }
+        }
+    }
+
+    // ---- Notification pop-up ------------------------------------------------
+    notification := Toast {
+        scale: root.design-scale;
+        message: root.status-message;
+        shown: root.toast-shown && !root.boot-active;
+        x: (root.width - self.width) / 2;
+        y: root.height - 74px * root.design-scale - self.height
+            + (1 - self.progress) * 24px * root.design-scale;
+    }
+
+    // ---- Startup animation ----------------------------------------------------
+    BootSplash {
+        width: root.width;
+        height: root.height;
+        scale: root.design-scale;
+        active: root.boot-active;
+        go: root.boot-go;
+        controller: root.native-controller-supported;
+        skip => { root.boot-active = false; }
+    }
+
+    // ---- Physical keyboard input --------------------------------------------
+    // Root-level FocusScope receiving every key press (all platforms).
+    // `forward-focus` grants it focus at startup; `focus-on-click: false`
+    // keeps mouse clicks from being swallowed (a focused scope otherwise
+    // consumes the next press to grab focus). It renders nothing and has no
+    // TouchArea, so it never interferes with pointer interaction.
+    key-scope := FocusScope {
+        width: 100%;
+        height: 100%;
+        focus-on-click: false;
+        focus-on-tab-navigation: false;
+        key-pressed(event) => {
+            root.key-event(event.text, event.modifiers.shift, event.modifiers.control, event.repeat);
+            accept
+        }
+    }
+}

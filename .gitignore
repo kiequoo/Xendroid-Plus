@@ -1,0 +1,18 @@
+# Build artifacts
+/target
+
+# Reference material (Xenia Canary source verification clones — not part of
+# the project; see PROGRESS.md session 8). Safe to delete.
+/.ref-cache
+
+# OS / editor noise
+.DS_Store
+*.swp
+
+# Smoke-test stderr capture (run-linux.sh / manual smoke runs)
+smoke-stderr.log
+# Release bundles (uploaded to GitHub Releases, not committed)
+/dist
+
+# Local agent tooling state
+/.opencode

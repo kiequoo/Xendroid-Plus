@@ -1,0 +1,40 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1920" height="620" viewBox="0 0 1920 620">
+  <defs>
+    <linearGradient id="silver" gradientUnits="userSpaceOnUse" x1="13" y1="11" x2="85" y2="86">
+      <stop stop-color="#f2f8f7"/>
+      <stop offset=".52" stop-color="#bcd5ce"/>
+      <stop offset="1" stop-color="#6e968b"/>
+    </linearGradient>
+    <linearGradient id="lime" gradientUnits="userSpaceOnUse" x1="8" y1="80" x2="85" y2="10">
+      <stop stop-color="#45a749"/>
+      <stop offset=".52" stop-color="#90d750"/>
+      <stop offset="1" stop-color="#d8fb94"/>
+    </linearGradient>
+    <linearGradient id="fold" gradientUnits="userSpaceOnUse" x1="20" y1="77" x2="49" y2="60">
+      <stop stop-color="#35804a"/>
+      <stop offset="1" stop-color="#7ac14c"/>
+    </linearGradient>
+  
+  <radialGradient id="glow" cx="1350" cy="250" r="1200" gradientUnits="userSpaceOnUse">
+    <stop offset="0" stop-color="#2f6a1c"/>
+    <stop offset=".45" stop-color="#12290f"/>
+    <stop offset="1" stop-color="#050b06"/>
+  </radialGradient>
+  <linearGradient id="ribbon" x1="0" y1="0" x2="1" y2="0">
+    <stop offset="0" stop-color="#7ac14c" stop-opacity="0"/>
+    <stop offset=".35" stop-color="#90d750" stop-opacity=".55"/>
+    <stop offset=".7" stop-color="#45a749" stop-opacity=".35"/>
+    <stop offset="1" stop-color="#45a749" stop-opacity="0"/>
+  </linearGradient>
+  <linearGradient id="sheen" x1="0" y1="0" x2="0" y2="1">
+    <stop offset="0" stop-color="#ffffff" stop-opacity=".07"/>
+    <stop offset=".5" stop-color="#ffffff" stop-opacity="0"/>
+  </linearGradient>
+</defs>
+  <rect width="1920" height="620" fill="url(#glow)"/>
+  <path d="M-192 558 C480 434 1056 595 2112 459 L2112 490 C1056 626 480 465 -192 589 Z" fill="url(#ribbon)" opacity="0.9"/>
+  <path d="M-192 539 C480 378 1056 588 2112 410 L2112 423 C1056 600 480 391 -192 552 Z" fill="url(#ribbon)" opacity="0.8"/>
+  <path d="M-192 477 C480 378 1056 507 2112 398 L2112 454 C1056 563 480 434 -192 533 Z" fill="url(#ribbon)" opacity="0.45"/>
+  <path d="M-192 471 C480 322 1056 516 2112 352 L2112 360 C1056 523 480 330 -192 479 Z" fill="url(#ribbon)" opacity="0.9"/>
+  <rect width="1920" height="310" fill="url(#sheen)"/><g transform="translate(1180 120) scale(3.9583)"><path fill="url(#silver)" d="M12 13c9 0 16 3 22 9l14 15-9 11-18-20c-4-5-7-10-9-15Zm46 36 18 20c5 6 10 8 16 7-6 8-16 9-23 3-2-1-3-3-5-4L49 59l9-10Z"/><path fill="url(#lime)" d="M90 12c-8 3-14 10-19 17L51 58C39 76 28 87 16 86 8 85 5 80 5 74c5 4 12 3 19-2 6-5 12-12 19-23l17-24C68 15 78 10 90 12Z"/><path fill="url(#fold)" d="M5 74c5 4 12 3 19-2 6-5 12-12 19-23-10 18-20 30-30 31-3 0-6-2-8-6Z"/></g>
+</svg>
