@@ -43,6 +43,7 @@ Our changes to it:
 |---|---|
 | `src/emulator/bundled.rs` | New: reads `XENIA360_BUNDLED_EMULATOR` and pins the settings to it |
 | `src/app.rs`, `ui/app.slint` | With a bundled emulator: no download, browse or Canary/Edge switching |
+| `src/emulator/config.rs` | With a bundled emulator: no V-sync, FPS counter or Mute settings, and its own `readback_resolve` values |
 | `src/app.rs` | The Steam shortcut points at `$APPIMAGE` rather than the temporary mount |
 
 ---
