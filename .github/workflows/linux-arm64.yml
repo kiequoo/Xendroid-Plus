@@ -2,7 +2,7 @@ name: Linux ARM64
 
 on:
   push:
-    branches: [main, linux/arm64, feat/xenia-nexus]
+    branches: [main, linux/arm64]
     paths:
       - 'emulator-core/src/main/cpp/xenia/**'
       - 'linux/**'

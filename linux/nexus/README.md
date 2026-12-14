@@ -62,14 +62,9 @@ This project is built on the shoulders of several excellent open-source projects
   Copyright © the Xenia360 contributors. **GPL-3.0-or-later**.  
   Ships the Open Sans fonts (`ui/fonts/`, **Apache-2.0**). Its Rust dependencies, including [Slint](https://slint.dev), are pinned in `Cargo.lock`.
 
-### Previous launcher (no longer built)
-`linux/nexus/ui/` holds the earlier C/SDL3 dashboard, vendored from [xbased](https://github.com/crazyriddler/xbased) (**GPL-3.0-only**, itself based on hakuX). It stays until the Xenia360 dashboard is confirmed on the device.
-
-### Support libraries
-- **[SDL3](https://github.com/libsdl-org/SDL)** — reused from the xenia vendored tree (`third_party/SDL3`).  
+### Emulator libraries
+- **[SDL3](https://github.com/libsdl-org/SDL)** — the emulator's audio and gamepad layer, from the xenia vendored tree (`third_party/SDL3`).  
   **zlib license**.
-- **[stb](https://github.com/nothings/stb)** (`stb_truetype.h`, `stb_image.h`, `stb_image_write.h`) — vendored under `linux/nexus/third_party/stb/`.  
-  **Public domain / MIT**.
 
 ---
 
@@ -77,10 +72,10 @@ This project is built on the shoulders of several excellent open-source projects
 
 The combined work is distributed under the **GNU Affero General Public License v3.0 (AGPL-3.0)**.
 
-- Xenia360 and the vendored launcher UI files keep their **GPL-3.0** licenses.  
+- Xenia360 keeps its **GPL-3.0-or-later** license.  
   GPLv3 and AGPLv3 are compatible via Section 13 of each license.
 - xenia core files retain their **BSD-3-Clause** headers.
-- Selawik fonts retain their **SIL OFL 1.1** license.
+- The Open Sans fonts keep their **Apache-2.0** license.
 
 See [`LICENSE`](../../LICENSE) for the full AGPL-3.0 text.
 
@@ -127,4 +122,3 @@ Launch without arguments for the dashboard, or with a game path for frontends:
 - [Xenia360](https://github.com/xenia-360/Xenia360) — the dashboard
 - [phforner0](https://github.com/phforner0) — Xendroid-Plus arm64 performance work
 - [Ben Vanik](https://github.com/benvanik) and the xenia team — xenia emulator core
-- Microsoft — Selawik font

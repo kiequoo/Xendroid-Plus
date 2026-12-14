@@ -20,14 +20,14 @@ updates from Xendroid+.
 
 ## What you get
 
-- **A launcher** built for a controller: your games with cover art (SteamGridDB, with
-  your own API key, or libretro thumbnails), settings for all games or one game, and
-  11 interface languages.
+- **The [Xenia360](https://github.com/xenia-360/Xenia360) dashboard**, built for a
+  controller: your games with cover art, and settings for all games or one game. It
+  always runs the bundled emulator.
 - **The Xendroid+ emulator core**: its ARM64 JIT and its Adreno/Turnip graphics,
   kernel, file system and audio work, built as a Linux desktop app.
-- **Games** as ISO, XEX, ZAR, CCI, Games on Demand (STFS) packages or extracted
-  folders.
-- **Quit a game** by holding **Start + Back** for a second.
+- **Games** as ISO, XEX, ZAR, Games on Demand (STFS) packages or extracted folders.
+- **Quit a game** with **LB + RB + X**. Settings offers other combinations, including
+  Back + Start.
 
 Android features such as touch controls, the in-game menu, save states, the
 performance HUD and frame generation are not part of this build.
@@ -51,18 +51,20 @@ GPU.
    /usr/libexec/armada/armada-game-launch %command%
    ```
 
-4. Open it and choose your games folder in Settings.
+4. Open it and add your games folder in Settings.
 
-To run one game without the launcher, pass its path to the AppImage.
+To run one game without the dashboard, pass its path to the AppImage.
 
-Emulator settings are stored in `~/.local/share/Xenia/`, in
+The dashboard keeps its library and settings in `~/.local/share/xenia360`. The
+emulator's own settings are in `~/.local/share/Xenia/`, in
 `xenia-edge.config.toml` and, per game, `config/<TitleID>.config.toml`.
 
 ## Building
 
 GitHub Actions builds the AppImage on a native arm64 runner:
 [`.github/workflows/linux-arm64.yml`](.github/workflows/linux-arm64.yml) is the
-reference for the toolchain and packaging. The launcher's source is in
+reference for the toolchain and packaging. The dashboard's source is in
+[`linux/xenia360`](linux/xenia360), and packaging notes are in
 [`linux/nexus`](linux/nexus).
 
 ## Updating from Xendroid+
@@ -88,16 +90,16 @@ settings.
 - **[Xenia](https://github.com/xenia-project/xenia)**, Xenia Canary and
   [xenia-edge](https://github.com/has207/xenia-edge), the Xbox 360 emulator projects
   the core comes from.
-- **xbased** by crazyriddler, which the launcher is adapted from (GPL-3.0), by way of
-  `kiequoo/xbased-arm64`.
-- Fonts (Selawik and Play, under the OFL) and other third-party components keep their
+- **[Xenia360](https://github.com/xenia-360/Xenia360)**, the dashboard
+  (GPL-3.0-or-later).
+- Fonts (Open Sans, under Apache-2.0) and other third-party components keep their
   own licenses; see [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
 
 ## License
 
 The emulator code from Xendroid+ is licensed under the
-[GNU Affero General Public License v3.0 or later](LICENSE). The launcher adapted from
-xbased is GPL-3.0. Code from Xenia and third-party components keeps its own license.
+[GNU Affero General Public License v3.0 or later](LICENSE). The Xenia360 dashboard
+is GPL-3.0-or-later. Code from Xenia and third-party components keeps its own license.
 
 ## Legal
 
