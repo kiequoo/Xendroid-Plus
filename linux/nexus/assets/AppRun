@@ -4,5 +4,10 @@ set -e
 SELF_DIR="$(dirname "$(readlink -f "$0")")"
 export APPDIR="${APPDIR:-$SELF_DIR}"
 
+# Render untiled on Turnip, as Xendroid does on Android (turnip_debug="sysmem").
+# With tiled rendering the Adreno 830 hangs ("Graphics device lost"). Only set
+# if unset, so it can be overridden without a rebuild.
+: "${TU_DEBUG:=sysmem}"
+export TU_DEBUG
 
 exec "$APPDIR/usr/bin/xenia_edge" "$@"
