@@ -1,218 +1,102 @@
 <p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/xendroid-plus-logo-dark.png">
-    <img src="docs/assets/xendroid-plus-logo.png" alt="Xendroid+" width="300">
-  </picture>
+  <img src="linux/nexus/assets/icon/256.png" alt="Xenia Nexus" width="128">
 </p>
 
-<p align="center"><strong>Xbox 360 emulation on Android, tuned for Snapdragon and Adreno.</strong></p>
+<h1 align="center">Xenia Nexus</h1>
 
-<p align="center">
-  <a href="https://github.com/phforner0/Xendroid-Plus/releases/latest"><img alt="Release" src="https://img.shields.io/github/v/release/phforner0/Xendroid-Plus?label=Release&color=1E88E5"></a>
-  <img alt="Android 10+" src="https://img.shields.io/badge/Android-10%2B-3DBB2E?logo=android&logoColor=white">
-  <img alt="arm64-v8a" src="https://img.shields.io/badge/ABI-arm64--v8a-2B2D31">
-  <img alt="Vulkan" src="https://img.shields.io/badge/Vulkan-Adreno%20%7C%20Turnip-AC162C?logo=vulkan&logoColor=white">
-  <a href="LICENSE"><img alt="License AGPL-3.0" src="https://img.shields.io/badge/License-AGPL--3.0-blue"></a>
-  <a href="https://phforner0.github.io/Xendroid-Plus/"><img alt="Website" src="https://img.shields.io/badge/Website-docs-0A66C2"></a>
-  <a href="https://discord.gg/uVxMcTxvQ8"><img alt="Discord" src="https://img.shields.io/badge/Discord-community-5865F2?logo=discord&logoColor=white"></a>
-  <a href="https://buymeacoffee.com/phforner0"><img alt="Buy Me a Coffee" src="https://img.shields.io/badge/Buy%20Me%20a%20Coffee-support-FFDD00?logo=buymeacoffee&logoColor=black"></a>
-</p>
-
-<p align="center"><b>English</b> · <a href="README.pt-BR.md">Português (Brasil)</a></p>
+<p align="center"><strong>Xbox 360 emulation for Linux arm64 handhelds.</strong></p>
 
 ---
 
-**Xendroid+** is an Xbox 360 emulator for Android, created and maintained by
-**[phforner0](https://github.com/phforner0)**. It continues the XenDroid project and
-builds on [Xenia](https://github.com/xenia-project/xenia), with an interface
-redesigned for phones, tablets and controllers, per-game tuning applied automatically,
-and performance and accuracy work measured frame by frame on real hardware.
+Xenia Nexus takes the emulation core of
+[Xendroid+](https://github.com/phforner0/Xendroid-Plus), an Xbox 360 emulator for
+Android, and runs it natively on Linux arm64, as a single AppImage with the
+[xenia-edge](https://github.com/has207/xenia-edge) desktop interface. It is its own
+project, and keeps taking emulator updates from Xendroid+.
 
 > [!NOTE]
-> Xendroid+ is experimental. How a game runs depends on the game, the device and the
-> GPU driver: some titles run well, others still show glitches or do not boot.
+> Xenia Nexus is experimental and tested on one device. How a game runs depends on the
+> game and the GPU driver.
 
-## Highlights
+## What you get
 
-### Interface and controls
-- **Library** with search by name or Title ID, favorites, sorting, play time,
-  *Recently played*, editable game folders, and multi-disc support, fully usable
-  with a controller.
-- **In-game menu** with 5 pages (`Image`, `Performance`, `HUD`, `Controls`, and
-  `Session`), opened from the touch handle, Back/Guide, or shoulder buttons (`LB`/`RB`).
-- **Visual Save States**: PPSSPP-style in-game overlay with WebP thumbnails,
-  *Undo Last Load*, 2D controller navigation, and cross-restart loading (`XSAV v3`
-  + `'ARLC'` V2).
-- **First-run assistant**, gamer profiles, offline Xbox Live sign-in for DLCs, save
-  backup and restore (with a recovery journal and a trash), and title update / DLC
-  installation.
-- **Touch and physical controls**: layout editor, adaptive sticks, touch camera,
-  button/stick slide, full-range analog triggers, button remapping, P2–P4 controller
-  slots, handheld vibration fallback via Android `VibratorManager` with controller
-  testing, and external display output.
-- **System Link (LAN)** multiplayer support.
+- **The Xendroid+ emulator core**: its ARM64 JIT and its Adreno/Turnip graphics,
+  kernel, file system and audio work, built as a Linux desktop app.
+- **Games** as ISO, XEX, ZAR, CCI, Games on Demand (STFS) packages or extracted
+  folders.
 
-### Performance, measured on device
-- **Per-game settings** applied when a title starts, for the games that need them:
-  Forza Horizon, Forza Horizon 2, Gears of War 3, Crysis 3, FIFA Street, Need for
-  Speed: Most Wanted, Rise of the Tomb Raider, Dante's Inferno, Marvel: Ultimate
-  Alliance 2 and more.
-- **Fewer EDRAM transfers** on the host GPU: transfers a draw overwrites are skipped,
-  and in the games that allow it, depth drawn at 4× MSAA lands straight in its 1×
-  surface and predicated tiling bands are drawn once.
-- **Exact shader and post-processing fast paths** (texture sign decoding, direct
-  image loads, direct host resolves, Turnip shader compiler tuning for small draws,
-  and default **FP16** CAS/SGSR post-processing).
-- **Lighter command and audio threads**: on-demand resolve readbacks, mid-frame
-  batching, dynamic UBO offsets and descriptor-set reuse on Turnip, unified XMA
-  audio decoding by default, and per-frame ADPF.
-- **ARM64 JIT**: W^X JIT, context promotion, cheap exact NaN handling, ABA-safe guest
-  reservations, VMX denormal flushing, ARMv8.0 LSE guards, and ARM64 TLSDESC /
-  fiber CPU-migration fixes.
-- **Asynchronous shader compilation** with a persistent pipeline cache.
+Android features such as touch controls, the in-game menu, save states, the
+performance HUD and frame generation are not part of this build.
 
-### Accuracy, stability and GPU support
-- **Rendering fixes** verified on device: Crysis 3 HDR lighting and textures, Forza
-  Motorsport 4 shadows, DiRT 3 Turnip artifacts, Dante's Inferno, Marvel: Ultimate
-  Alliance 2, Forza Horizon, Rise of the Tomb Raider main menu and first level, Gears
-  of War 3 colors, Halo: Reach cutscene faces, and native `D24_UNORM_S8` depth
-  probing on Turnip.
-- **Stability and recovery**: automatic per-game config rollback on crash
-  (`ProfileBootGuard`), fixed `Mount MU` and `cache:` mounts, FIFO presentation stall
-  fix, smooth AAudio and OpenSL ES underrun fade, and Android 16/17 polish.
-- **Beyond Adreno**: direct host-coherent shared memory fallback on **Mali / PanVK**
-  and safe texture fallbacks on **PowerVR**.
+For a controller-driven dashboard instead of the desktop interface, see
+[kiequoo/Xenia360](https://github.com/kiequoo/Xenia360), our fork of
+[Xenia360](https://github.com/xenia-360/Xenia360).
 
-### Tools
-- **Configurable Performance HUD** (selectable metrics: FPS, frame time, Vulkan
-  submits, CPU, GPU, RAM, power, temperatures; plus compact mode) and per-game
-  frame-rate limits (unlimited, or **15, 20, 30, 40 to 120 FPS**).
-- **Output scaling and sharpening**: FSR, CAS, SGSR1 and **SGSR1 Edge Direction**
-  (FP16 by default).
-- **ZeroFG 1.2** (experimental, off by default): unified **RZ+** frame-generation
-  engine with an **On / Off** toggle and **`x2` / `x3` / `x4`** multipliers (capped
-  by display refresh rate; requires a qualified Vulkan 1.3 path — see
-  [integration and validation notes](docs/ZEROFG.md)). Also supports Win-FG and
-  LSFG (with your own `Lossless.dll`).
-- **Driver manager** for Adreno/Turnip drivers, global or per game, with SHA-256
-  checks.
-- **Play history** with frame-time percentiles, one-tap diagnostics bundle (including
-  redacted crash history `exit-info.txt`), local compatibility notes and community
-  settings profiles.
+## Tested on
 
-## Performance snapshot
+**AYN Odin 3** (Adreno 830) running stock **Armada OS** with Mesa Turnip.
 
-Measured on a **POCO F7** (Snapdragon 8s Gen 4, Adreno 825) with Turnip (updated
-through v0.5.0–v0.5.1). Your device, driver and game version will change these
-numbers.
-
-| Game | Tested in | Frame rate | Notes |
-|---|---|---|---|
-| Forza Horizon | Racing | 30 fps (game cap) | ~18 ms GPU time per frame; under-car flicker quirk override removed in v0.5.1 |
-| Forza Horizon 2 | Racing | 27–30 fps | Forza Horizon's settings applied |
-| Gears of War 3 | Campaign, Versus | 30 fps (game cap) | GPU 40 → 28 ms per frame in its heaviest scene; washed-out colors fixed |
-| Crysis 3 | First checkpoint | 30 fps (game cap) | Up from ~22 fps; HDR lighting and textures fixed (~31 fps steady state with max clocks in v0.5.1) |
-| Dante's Inferno | Gameplay | ~59 fps | v0.5.0 GPU and audio fixes |
-| Halo: Reach | Campaign, first mission | ~30 fps | Up from 17 fps; cutscene faces and memexport barriers fixed |
-| Halo 4 | Campaign | ~26–30 fps | Video cutscenes fixed; a small shadow flicker remains |
-| Need for Speed: Most Wanted | Racing | ~21 fps | Without forcing the GPU clock (was ~12 fps); boot and gameplay crashes fixed |
-| Rise of the Tomb Raider | Main menu, first level | ~20 fps | Renders now: the menu was a flat blue screen |
-| Sonic Unleashed | Gameplay | 50–52 fps | |
-| Grand Theft Auto IV | Menus, intro | ~22 fps | Limited by the GPU command thread |
-| Red Dead Redemption | Menus, intro | ~25 fps | Limited by the GPU command thread |
-
-The measurements, methods and optimization plans are in
-[`performance-tests/`](performance-tests); per-game settings are explained in
-[GAME_COMPAT.md](GAME_COMPAT.md).
-
-## Requirements
-
-- Android 10 or newer on 64-bit ARM (`arm64-v8a`).
-- A Vulkan GPU. Adreno 7xx and 8xx with the Turnip driver are the main target; a
-  Snapdragon 8 Gen 2 or newer is recommended. Mali/PanVK and PowerVR have
-  experimental support with dedicated fallbacks.
-- Your own Xbox 360 games, dumped from discs or consoles you own: disc images (ISO),
-  ZAR archives or Games on Demand (GOD) packages (including multi-disc titles, title
-  updates and DLCs).
+Start with **1x (native)** internal resolution; higher values ask much more of the
+GPU.
 
 ## Getting started
 
-1. Download and install the APK from the
-   [latest release](https://github.com/phforner0/Xendroid-Plus/releases/latest)
-   (**Stable** releases are recommended; **Preview** builds track `main` updates).
-2. Open it and follow the first-run assistant: pick your games folder (you can edit
-   folders later in Settings), along with folders for title updates and DLC.
-3. Choose a game in the library. While playing, open the in-game menu from the touch
-   handle, or with Back/Guide on a controller.
+1. Download `XeniaNexus-arm64.AppImage` from the
+   [latest release](https://github.com/kiequoo/Xendroid-Plus/releases/latest).
+2. Make it executable: `chmod +x XeniaNexus-arm64.AppImage`.
+3. On Armada, add it to Steam as a non-Steam game, with these launch options:
 
-## Building from source
+   ```
+   /usr/libexec/armada/armada-game-launch %command%
+   ```
 
-Xendroid+ builds with JDK 21, the Android SDK and NDK, and the SPIR-V shader
-toolchain. The full setup for Linux and Windows hosts is in [BUILD.md](BUILD.md):
+4. Open it and pick a game.
+
+To start a game directly, pass its path to the AppImage.
+
+Emulator settings are stored in `~/.local/share/Xenia/`, in
+`xenia-edge.config.toml` and, per game, `config/<TitleID>.config.toml`.
+
+## Building
+
+GitHub Actions builds the AppImage on a native arm64 runner:
+[`.github/workflows/linux-arm64.yml`](.github/workflows/linux-arm64.yml) is the
+reference for the toolchain and packaging. Pushing a `nexus-v*` tag publishes a
+release. To build locally, see [`linux/README.md`](linux/README.md).
+
+## Updating from Xendroid+
 
 ```sh
-./gradlew :app:assembleRelease
+git remote add upstream https://github.com/phforner0/Xendroid-Plus.git  # once
+git fetch upstream
+git merge upstream/main
 ```
 
-## Documentation
-
-- [Official website](https://phforner0.github.io/Xendroid-Plus/): documentation,
-  compatibility overview and interactive UI simulator.
-- [BUILD.md](BUILD.md): building, testing and installing.
-- [GAME_COMPAT.md](GAME_COMPAT.md): per-game settings and how they are loaded.
-- [docs/ZEROFG.md](docs/ZEROFG.md): ZeroFG integration and validation notes.
-- [`performance-tests/`](performance-tests): device measurements and the optimization
-  plans behind each change.
-- [docs/ui-redesign](docs/ui-redesign): the interface redesign;
-  [docs/experiencia-em-jogo-status.md](docs/experiencia-em-jogo-status.md): feature
-  status and pending validation.
+New shader variants upstream need a matching `.xesl` file in
+`emulator-core/src/main/cpp/xenia/src/xenia/gpu/shaders`, or the Linux build fails
+with a missing header. `tools/build/gen_android_spirv.py` lists each variant's
+settings.
 
 ## Credits
 
-- **Xendroid+**: created and maintained by **[phforner0](https://github.com/phforner0)**.
-- **XenDroid**, the original Android port, by **[rfandango](https://github.com/rfandango)**.
-- **[Xenia](https://github.com/xenia-project/xenia)** and Xenia Canary, the Xbox 360
-  emulator research project the emulation core comes from.
-- Frame generation, fonts, upscaling and the other third-party components keep their
-  own licenses, listed in [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
-
-## Releases
-
-Releases carry a [SemVer](https://semver.org) version:
-
-- **Stable** releases (`1.2.0`) are published by hand from `main`: Actions → Xendroid+ →
-  Run workflow, with `release` set to `patch` (fixes), `minor` (new features) or `major`
-  (a big change). The app's Stable update channel follows them, and their notes gather
-  everything since the previous stable release.
-- Every change merged into `main` publishes a **preview** of the next minor version
-  (`1.3.0-preview.88`, 88 being the build number), offered by the app's Preview channel.
-
-Release tags keep the `XenDroid-v<build>-<commit>` form the app's updater reads; stable
-releases also get a `v1.2.0` tag.
+- **[Xendroid+](https://github.com/phforner0/Xendroid-Plus)** by
+  [phforner0](https://github.com/phforner0) and contributors, the emulator this is
+  built on. Its [documentation](https://phforner0.github.io/Xendroid-Plus/) covers the
+  Android app.
+- **XenDroid** by [rfandango](https://github.com/rfandango), the original Android port.
+- **[Xenia](https://github.com/xenia-project/xenia)**, Xenia Canary and
+  [xenia-edge](https://github.com/has207/xenia-edge), the Xbox 360 emulator projects
+  the core comes from.
+- Third-party components keep their own licenses; see [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
 
 ## License
 
-Xendroid+'s own code is Copyright (C) 2026 phforner0 and the Xendroid+ contributors,
-licensed under the [GNU Affero General Public License v3.0 or later](LICENSE). Anyone
-who distributes a modified version, or lets people use one over a network, has to
-publish its source code under the same license. Code that came from Xenia, XenDroid and
-the third-party components keeps its own license; see
-[THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
+The emulator code from Xendroid+ is licensed under the
+[GNU Affero General Public License v3.0 or later](LICENSE). Code from Xenia and
+third-party components keeps its own license.
 
 ## Legal
 
-Xendroid+ is a non-commercial, open-source project for research, software development
-and performance testing. It is not affiliated with or endorsed by Microsoft; Xbox and
-Xbox 360 are trademarks of Microsoft Corporation.
-
-The project does not condone piracy. No games, disc images, firmware, system files or
-keys are included or distributed. Use only backups of games you own, dumped from
-hardware you own.
-
-## Community
-
-Join the discussion on [Discord](https://discord.gg/uVxMcTxvQ8).
-
-Xendroid+ is free. If you'd like to help pay for its build servers and test devices, you
-can support it on [Buy Me a Coffee](https://buymeacoffee.com/phforner0). It's voluntary
-and doesn't unlock any features.
+Xenia Nexus is a non-commercial, open-source project. It is not affiliated with or
+endorsed by Microsoft; Xbox and Xbox 360 are trademarks of Microsoft Corporation. No
+games, firmware, system files or keys are included. Use only backups of games you own.
