@@ -12,6 +12,12 @@ export APPDIR="${APPDIR:-$SELF_DIR}"
 : "${TU_DEBUG:=sysmem}"
 export TU_DEBUG
 
+# The dashboard scales itself to the window. A handheld reports a small, dense
+# screen, which would scale it a second time (about 2.9x on the Odin 3) until the
+# layout overlaps.
+: "${SLINT_SCALE_FACTOR:=1}"
+export SLINT_SCALE_FACTOR
+
 XENIA_EDGE="$APPDIR/usr/bin/xenia_edge"
 DASHBOARD="$APPDIR/usr/bin/xenia360"
 # The dashboard uses the emulator built from this tree and never downloads one.
