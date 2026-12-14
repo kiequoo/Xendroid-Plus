@@ -49,12 +49,11 @@ TU_DEBUG=sysmem ./emulator-core/src/main/cpp/xenia/build/bin/Linux/Release/xenia
     /path/to/game.iso
 ```
 
-`build.sh` builds the emulator only. To build the launcher:
+`build.sh` builds the emulator only. To build the dashboard (needs stable Rust,
+installed with rustup):
 
 ```bash
-cmake -S linux/nexus -B linux/nexus/build -G "Ninja Multi-Config" \
-    -DCMAKE_C_COMPILER=clang-21
-cmake --build linux/nexus/build --config Release
+cargo build --release --locked --manifest-path linux/xenia360/Cargo.toml
 ```
 
 ## Compiler

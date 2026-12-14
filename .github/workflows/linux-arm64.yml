@@ -163,35 +163,28 @@ jobs:
         if: steps.cache-linuxdeploy.outputs.cache-hit == 'true'
         run: echo "$HOME/linuxdeploy" >> $GITHUB_PATH
 
-      - name: Build Xenia Nexus launcher
-        env:
-          CC: clang-21
-          CMAKE_C_COMPILER_LAUNCHER: sccache
-          SCCACHE_GHA_ENABLED: "true"
-        run: |
-          cmake -S linux/nexus -B linux/nexus/build \
-            -G "Ninja Multi-Config" \
-            -DCMAKE_C_COMPILER=clang-21 \
-            -DCMAKE_C_COMPILER_LAUNCHER=sccache
-          cmake --build linux/nexus/build --config Release
-          nexus_bin=linux/nexus/build/Release/xenia-nexus
-          if [ ! -f "$nexus_bin" ]; then
-            # Fallback: Ninja Multi-Config may put it without sub-directory
-            nexus_bin=$(find linux/nexus/build -name "xenia-nexus" -type f | head -n1)
-          fi
-          if [ -z "$nexus_bin" ] || [ ! -f "$nexus_bin" ]; then
-            echo "::error::xenia-nexus binary not found after build"
-            find linux/nexus/build -type f -name "xenia*" || true
-            exit 1
-          fi
-          echo "NEXUS_BIN=$nexus_bin" >> $GITHUB_ENV
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Cargo
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            linux/xenia360/target
+          key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('linux/xenia360/Cargo.lock') }}
+
+      - name: Build Xenia360 dashboard
+        working-directory: linux/xenia360
+        run: cargo build --release --locked
 
       - name: Build XeniaNexus AppImage
         run: |
           xenia_bin=emulator-core/src/main/cpp/xenia/build/bin/Linux/Release/xenia_edge
-          nexus_bin=$NEXUS_BIN
+          dashboard_bin=linux/xenia360/target/release/xenia360
 
-          for f in "$xenia_bin" "$nexus_bin"; do
+          for f in "$xenia_bin" "$dashboard_bin"; do
             if [ ! -f "$f" ]; then
               echo "::error::binary not found: $f"; exit 1
             fi
@@ -200,7 +193,7 @@ jobs:
             fi
           done
 
-          strip --strip-debug "$xenia_bin" "$nexus_bin"
+          strip --strip-debug "$xenia_bin" "$dashboard_bin"
 
           # --- Assemble the unified AppDir ---
           APPDIR=artifacts/xenia_nexus
@@ -212,34 +205,27 @@ jobs:
                "${APPDIR}/usr/share/icons/hicolor/${size}x${size}/apps/xenia-nexus.png"
           done
 
-          # Fonts: beside the launcher binary at usr/bin/fonts/ so cfg_exe_dir()
-          # (which returns the directory of the running binary) finds them.
-          # linux/nexus/ui/fonts/ ships Play (OFL) as Phase 1 fallback;
-          # Selawik will replace it once added to that directory.
-          mkdir -p "${APPDIR}/usr/bin/fonts"
-          cp linux/nexus/ui/fonts/*.ttf "${APPDIR}/usr/bin/fonts/"
-
           # Step 1: let linuxdeploy assemble the AppDir (no --output yet).
           # Both binaries end up in usr/bin/; libs are bundled.
           linuxdeploy --appdir "$APPDIR" \
             --executable "$xenia_bin" \
-            --executable "$nexus_bin" \
+            --executable "$dashboard_bin" \
             --desktop-file linux/nexus/assets/xenia-nexus.desktop \
             --icon-file linux/nexus/assets/icon/256.png
 
           # Step 2: install our custom AppRun routing script.
-          # linuxdeploy creates AppRun as a SYMLINK -> usr/bin/xenia-nexus (the
+          # linuxdeploy creates AppRun as a SYMLINK -> usr/bin/xenia360 (the
           # desktop file's Exec name).  A plain cp follows the symlink and
           # overwrites the real launcher ELF with the routing script, leaving
-          # usr/bin/xenia-nexus as a shell script that execs itself — infinite
+          # usr/bin/xenia360 as a shell script that execs itself — infinite
           # loop, blank screen on the Odin.  Remove the symlink first so we
-          # write a real file and leave the ELF at usr/bin/xenia-nexus intact.
+          # write a real file and leave the ELF at usr/bin/xenia360 intact.
           rm -f "${APPDIR}/AppRun"
           cp linux/nexus/assets/AppRun "${APPDIR}/AppRun"
           chmod +x "${APPDIR}/AppRun"
           # Sanity: launcher ELF must not have been clobbered.
-          file "${APPDIR}/usr/bin/xenia-nexus" | grep -q ELF \
-            || { echo "::error::usr/bin/xenia-nexus is not an ELF — clobbered by AppRun cp"; exit 1; }
+          file "${APPDIR}/usr/bin/xenia360" | grep -q ELF \
+            || { echo "::error::usr/bin/xenia360 is not an ELF — clobbered by AppRun cp"; exit 1; }
 
           # Step 3: squash the AppDir into an AppImage.
           ARCH=aarch64 linuxdeploy-plugin-appimage --appdir "$APPDIR"

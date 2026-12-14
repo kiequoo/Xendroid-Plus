@@ -1,8 +1,8 @@
 # Xenia Nexus
 
-**An Xbox 360-styled dashboard launcher for arm64 handhelds, bundled with a native arm64 xenia build.**
+**The Xenia360 dashboard for arm64 handhelds, bundled with a native arm64 xenia build from this tree.**
 
-Boot into an Xbox 360 Metro-style library on your AYN Odin 3 (or any arm64 Linux handheld running Armada OS), browse your games with a d-pad, and launch into the emulator — all from one AppImage.
+Boot into an Xbox 360 NXE-style library on your AYN Odin 3 (or any arm64 Linux handheld running Armada OS), browse your games with a d-pad, and launch into the emulator — all from one AppImage.
 
 A game-path argument still boots straight to the emulator for frontends (ES-DE, Pegasus, etc.).
 
@@ -13,11 +13,37 @@ A game-path argument still boots straight to the emulator for frontends (ES-DE, 
 | | |
 |---|---|
 | **AppImage** | `XeniaNexus-arm64.AppImage` |
-| **Routing** | No arg → Nexus dashboard; game path arg → `xenia_edge` directly |
+| **Routing** | No arg → Xenia360 dashboard; game path arg → `xenia_edge` directly |
 | **Target** | AYN Odin 3 / Armada OS (arm64 Linux, Vulkan via Mesa Turnip) |
 | **Emulated console** | Xbox 360 |
 
-The launcher scans your Xbox 360 ROM folder (`.iso`, `.xex`, extracted `default.xex` folders), shows a game grid with controller navigation, and executes the bundled `xenia_edge` on select.  On exit the Nexus regains focus and returns to the grid.
+The dashboard is [Xenia360](https://github.com/xenia-360/Xenia360). Add your ROM folder under Settings, pick a game, and it runs the bundled `xenia_edge`.
+
+`AppRun` sets `XENIA360_BUNDLED_EMULATOR` to the bundled binary. With that set the dashboard never downloads, detects or lets you choose another emulator. It still fetches covers and game metadata.
+
+---
+
+## Xenia360 upstream
+
+`linux/xenia360/` is a git subtree of Xenia360, currently `v0.1.3`. A git remote is local to a clone, so add it once:
+
+```bash
+git remote add --no-tags xenia360 https://github.com/xenia-360/Xenia360.git
+```
+
+To take a new release (`--no-tags` keeps upstream's `v*` tags out of this repo):
+
+```bash
+git subtree pull --prefix=linux/xenia360 xenia360 refs/tags/<tag>
+```
+
+Our changes to it:
+
+| File | Change |
+|---|---|
+| `src/emulator/bundled.rs` | New: reads `XENIA360_BUNDLED_EMULATOR` and pins the settings to it |
+| `src/app.rs`, `ui/app.slint` | With a bundled emulator: no download, browse or Canary/Edge switching |
+| `src/app.rs` | The Steam shortcut points at `$APPIMAGE` rather than the temporary mount |
 
 ---
 
@@ -31,31 +57,13 @@ This project is built on the shoulders of several excellent open-source projects
 - **[Xendroid-Plus](https://github.com/phforner0/Xendroid-Plus)** (this repository) — arm64/Snapdragon performance work and the Android integration layer wrapped around the xenia tree.  
   Copyright © phforner0 and contributors. **GNU AGPL-3.0**.
 
-### Launcher UI
-- **[xbased](https://github.com/crazyriddler/xbased)** — console-style SDL3 dashboard, via the `kiequoo/xbased-arm64` fork.  
-  Copyright © crazyriddler and contributors. **GPL-3.0-only**.  
-  xbased is itself based on **hakuX** by the hakuX contributors (GPL-3.0).
+### Dashboard
+- **[Xenia360](https://github.com/xenia-360/Xenia360)**, under `linux/xenia360/`.  
+  Copyright © the Xenia360 contributors. **GPL-3.0-or-later**.  
+  Ships the Open Sans fonts (`ui/fonts/`, **Apache-2.0**). Its Rust dependencies, including [Slint](https://slint.dev), are pinned in `Cargo.lock`.
 
-  The following files are vendored from xbased under `linux/nexus/ui/` and adapted for Xenia Nexus:
-
-  | File | Modifications |
-  |---|---|
-  | `ui.c` / `ui.h` | Overlay path (swapchain.h) replaced by `nexus_swapchain_stub.h`; palette changed to Xbox 360 Metro (see `ui.h`); font paths changed to Selawik |
-  | `dash.c` | `D.exe` resolution changed to `$APPDIR/usr/bin/xenia_edge`; branding changed to "Xenia Nexus"; xbased_version.h removed |
-  | `library.c` | File extensions changed from Xbox-OG (`.xiso`, `.cci`, `.chd`, `default.xbe`) to Xbox 360 (`.xex`, `default.xex`); libretro thumbnail system changed to `Microsoft_-_Xbox_360` |
-  | `config.c` | Data directory changed from `xbased` to `xenia-nexus` |
-  | `dash_settings.c` | Rewritten as a Phase 1 stub (all screen functions pop the stack); kernel dependencies removed |
-  | All other `ui/*.c` | Include paths changed from `native/app/ui/xxx.h` to `xxx.h` |
-
-  The following xbased files are **not included**: `console_cfg.c`, `update.c`, `shortcut.c`, `xemu_import.c`, `cheat_text.c`, `dash_memory.c`, `win_mods.c`, `mod_fit.c`.  
-  Stub headers replace `console_cfg.h`, `update.h`, and `shortcut.h`.
-
-  `xbox_data.c` is replaced by `linux/nexus/xbox_data_shim.c` — a filename-only metadata implementation that requires no disc image parsing.
-
-### Font
-- **[Selawik](https://github.com/microsoft/Selawik)** — Microsoft's open-source, Segoe-metric-compatible font.  
-  Copyright © Microsoft. **SIL Open Font License 1.1 (OFL)**.  
-  Ships under `linux/nexus/ui/fonts/`.
+### Previous launcher (no longer built)
+`linux/nexus/ui/` holds the earlier C/SDL3 dashboard, vendored from [xbased](https://github.com/crazyriddler/xbased) (**GPL-3.0-only**, itself based on hakuX). It stays until the Xenia360 dashboard is confirmed on the device.
 
 ### Support libraries
 - **[SDL3](https://github.com/libsdl-org/SDL)** — reused from the xenia vendored tree (`third_party/SDL3`).  
@@ -69,7 +77,7 @@ This project is built on the shoulders of several excellent open-source projects
 
 The combined work is distributed under the **GNU Affero General Public License v3.0 (AGPL-3.0)**.
 
-- Vendored launcher UI files retain their original **GPL-3.0** headers.  
+- Xenia360 and the vendored launcher UI files keep their **GPL-3.0** licenses.  
   GPLv3 and AGPLv3 are compatible via Section 13 of each license.
 - xenia core files retain their **BSD-3-Clause** headers.
 - Selawik fonts retain their **SIL OFL 1.1** license.
@@ -83,17 +91,14 @@ See [`LICENSE`](../../LICENSE) for the full AGPL-3.0 text.
 Built automatically by `.github/workflows/linux-arm64.yml` on a native `ubuntu-22.04-arm` runner.
 
 ```bash
-# 1. Build xenia_edge first (requires a full xenia configure + build):
-#    (see CI workflow for the full command)
+# 1. Build xenia_edge
+./linux/build.sh
 
-# 2. Build the Nexus launcher:
-cmake -S linux/nexus -B linux/nexus/build \
-  -DCMAKE_BUILD_TYPE=Release \
-  -DCMAKE_C_COMPILER=clang-21
-cmake --build linux/nexus/build --config Release
+# 2. Build the dashboard (stable Rust)
+cargo build --release --locked --manifest-path linux/xenia360/Cargo.toml
 ```
 
-The CI bundles both `xenia_edge` and `xenia-nexus` into one AppDir and emits `XeniaNexus-arm64.AppImage` via linuxdeploy.
+The CI bundles `xenia_edge` and `xenia360` into one AppDir and emits `XeniaNexus-arm64.AppImage` via linuxdeploy.
 
 ---
 
@@ -119,8 +124,7 @@ Launch without arguments for the dashboard, or with a game path for frontends:
 
 ## Credits
 
-- [crazyriddler](https://github.com/crazyriddler) — xbased
-- hakuX contributors — hakuX (the xbased ancestor)
+- [Xenia360](https://github.com/xenia-360/Xenia360) — the dashboard
 - [phforner0](https://github.com/phforner0) — Xendroid-Plus arm64 performance work
 - [Ben Vanik](https://github.com/benvanik) and the xenia team — xenia emulator core
 - Microsoft — Selawik font
