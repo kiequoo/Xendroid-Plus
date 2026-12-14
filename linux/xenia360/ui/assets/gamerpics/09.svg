@@ -1,0 +1,33 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256">
+<!-- Xenia360 gamer picture "melody" - original artwork -->
+<defs>
+  <linearGradient id="bg" x1="0" y1="0" x2="0.35" y2="1">
+    <stop offset="0" stop-color="#c2187a"/>
+    <stop offset="1" stop-color="#3a0626"/>
+  </linearGradient>
+  <radialGradient id="halo" cx="128" cy="132" r="118" gradientUnits="userSpaceOnUse">
+    <stop offset="0" stop-color="#ff9fd6" stop-opacity=".30"/>
+    <stop offset="1" stop-color="#ff9fd6" stop-opacity="0"/>
+  </radialGradient>
+  <linearGradient id="sheen" x1="0" y1="0" x2="0" y2="1">
+    <stop offset="0" stop-color="#ffffff" stop-opacity=".28"/>
+    <stop offset="1" stop-color="#ffffff" stop-opacity="0"/>
+  </linearGradient>
+  <radialGradient id="vignette" cx="128" cy="128" r="190" gradientUnits="userSpaceOnUse">
+    <stop offset=".6" stop-color="#000000" stop-opacity="0"/>
+    <stop offset="1" stop-color="#000000" stop-opacity=".45"/>
+  </radialGradient>
+</defs>
+<rect width="256" height="256" fill="url(#bg)"/>
+<rect width="256" height="256" fill="url(#halo)"/>
+
+  <path d="M104 60L196 40V164" stroke="#fff" stroke-width="14" fill="none" stroke-linejoin="round"/>
+  <path d="M104 60V184" stroke="#fff" stroke-width="14"/>
+  <path d="M104 60L196 40V70L104 90Z" fill="#fff"/>
+  <ellipse cx="82" cy="186" rx="28" ry="21" fill="#fff" transform="rotate(-20 82 186)"/>
+  <ellipse cx="174" cy="166" rx="28" ry="21" fill="#fff" transform="rotate(-20 174 166)"/>
+  <circle cx="48" cy="80" r="6" fill="#ffc2e4"/><circle cx="214" cy="206" r="5" fill="#ffc2e4"/>
+
+<rect width="256" height="256" fill="url(#vignette)"/>
+<path d="M0 0H256V92C180 120 80 118 0 104Z" fill="url(#sheen)"/>
+</svg>

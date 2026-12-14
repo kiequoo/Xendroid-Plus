@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256">
+<!-- Xenia360 gamer picture "bolt" - original artwork -->
+<defs>
+  <linearGradient id="bg" x1="0" y1="0" x2="0.35" y2="1">
+    <stop offset="0" stop-color="#5b2a9e"/>
+    <stop offset="1" stop-color="#180a33"/>
+  </linearGradient>
+  <radialGradient id="halo" cx="128" cy="132" r="118" gradientUnits="userSpaceOnUse">
+    <stop offset="0" stop-color="#ffe680" stop-opacity=".30"/>
+    <stop offset="1" stop-color="#ffe680" stop-opacity="0"/>
+  </radialGradient>
+  <linearGradient id="sheen" x1="0" y1="0" x2="0" y2="1">
+    <stop offset="0" stop-color="#ffffff" stop-opacity=".28"/>
+    <stop offset="1" stop-color="#ffffff" stop-opacity="0"/>
+  </linearGradient>
+  <radialGradient id="vignette" cx="128" cy="128" r="190" gradientUnits="userSpaceOnUse">
+    <stop offset=".6" stop-color="#000000" stop-opacity="0"/>
+    <stop offset="1" stop-color="#000000" stop-opacity=".45"/>
+  </radialGradient>
+</defs>
+<rect width="256" height="256" fill="url(#bg)"/>
+<rect width="256" height="256" fill="url(#halo)"/>
+
+  <path d="M146 26L62 146H118L98 230L194 100H136Z" fill="#ffd93b" stroke="#ff9d1c" stroke-width="7" stroke-linejoin="round"/>
+  <path d="M146 26L118 98H136L104 200L110 176L128 108H112Z" fill="#fff6b8" opacity=".7"/>
+
+<rect width="256" height="256" fill="url(#vignette)"/>
+<path d="M0 0H256V92C180 120 80 118 0 104Z" fill="url(#sheen)"/>
+</svg>

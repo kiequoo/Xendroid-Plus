@@ -1,0 +1,35 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256">
+<!-- Xenia360 gamer picture "unit" - original artwork -->
+<defs>
+  <linearGradient id="bg" x1="0" y1="0" x2="0.35" y2="1">
+    <stop offset="0" stop-color="#1ab0d8"/>
+    <stop offset="1" stop-color="#05324a"/>
+  </linearGradient>
+  <radialGradient id="halo" cx="128" cy="132" r="118" gradientUnits="userSpaceOnUse">
+    <stop offset="0" stop-color="#b8f6ff" stop-opacity=".30"/>
+    <stop offset="1" stop-color="#b8f6ff" stop-opacity="0"/>
+  </radialGradient>
+  <linearGradient id="sheen" x1="0" y1="0" x2="0" y2="1">
+    <stop offset="0" stop-color="#ffffff" stop-opacity=".28"/>
+    <stop offset="1" stop-color="#ffffff" stop-opacity="0"/>
+  </linearGradient>
+  <radialGradient id="vignette" cx="128" cy="128" r="190" gradientUnits="userSpaceOnUse">
+    <stop offset=".6" stop-color="#000000" stop-opacity="0"/>
+    <stop offset="1" stop-color="#000000" stop-opacity=".45"/>
+  </radialGradient>
+</defs>
+<rect width="256" height="256" fill="url(#bg)"/>
+<rect width="256" height="256" fill="url(#halo)"/>
+
+  <rect x="122" y="30" width="12" height="30" fill="#dfe9ef"/><circle cx="128" cy="30" r="11" fill="#ff5a5a" stroke="#fff" stroke-width="3"/>
+  <rect x="56" y="62" width="144" height="128" rx="28" fill="#e6eef3" stroke="#0e3550" stroke-width="6"/>
+  <rect x="34" y="104" width="22" height="44" rx="8" fill="#b7c8d3" stroke="#0e3550" stroke-width="5"/>
+  <rect x="200" y="104" width="22" height="44" rx="8" fill="#b7c8d3" stroke="#0e3550" stroke-width="5"/>
+  <rect x="76" y="86" width="104" height="56" rx="18" fill="#0e3550"/>
+  <circle cx="106" cy="114" r="13" fill="#62f0ff"/><circle cx="150" cy="114" r="13" fill="#62f0ff"/>
+  <rect x="94" y="158" width="68" height="14" rx="7" fill="#0e3550"/>
+  <path d="M106 158V172M120 158V172M134 158V172M148 158V172" stroke="#e6eef3" stroke-width="4"/>
+
+<rect width="256" height="256" fill="url(#vignette)"/>
+<path d="M0 0H256V92C180 120 80 118 0 104Z" fill="url(#sheen)"/>
+</svg>

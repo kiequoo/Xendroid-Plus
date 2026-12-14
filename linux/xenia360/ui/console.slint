@@ -1,0 +1,482 @@
+// Xenia360 console pieces: controller glyphs, the hero cover row tile,
+// notification pop-up, startup animation and Guide icons.
+// Colors come from theme.slint only.
+
+import { nxe-theme } from "theme.slint";
+
+/// Scroll wheel → one step left/right (shared by every browsable surface).
+export component BrowseTouchArea inherits TouchArea {
+    callback scrolled(int);
+    scroll-event(event) => {
+        let delta = event.delta-y != 0 ? event.delta-y : event.delta-x;
+        if delta == 0 {
+            return reject;
+        }
+        root.scrolled(delta > 0 ? -1 : 1);
+        return accept;
+    }
+}
+
+/// A controller button: round and colored for A/B/X/Y, a grey chip for the
+/// rest (LB, RB, START, BACK, keyboard keys).
+export component ButtonGlyph inherits Rectangle {
+    in property <string> key-label;
+    in property <float> scale: 1;
+    /// On a green button: white disc, green letter.
+    in property <bool> inverted;
+    private property <bool> round: root.key-label == "A" || root.key-label == "B"
+        || root.key-label == "X" || root.key-label == "Y";
+    height: 22px * root.scale;
+    width: root.round ? self.height : glyph-text.preferred-width + 14px * root.scale;
+    border-radius: root.round ? self.height / 2 : 5px * root.scale;
+    background: root.inverted ? nxe-theme.knob
+        : root.key-label == "A" ? nxe-theme.button-a
+        : root.key-label == "B" ? nxe-theme.button-b
+        : root.key-label == "X" ? nxe-theme.button-x
+        : root.key-label == "Y" ? nxe-theme.button-y
+        : nxe-theme.chip;
+    glyph-text := Text {
+        text: root.key-label;
+        color: root.inverted ? nxe-theme.green
+            : root.key-label == "Y" ? nxe-theme.button-y-text
+            : root.round ? nxe-theme.button-text : nxe-theme.text-primary;
+        font-size: (root.round ? 11px : 10px) * root.scale;
+        font-weight: 700;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+}
+
+/// Footer hint: glyph + label, no frame.
+export component FooterHint inherits Rectangle {
+    in property <string> key-label;
+    in property <string> label;
+    in property <bool> interactive;
+    in property <bool> emphasized;
+    in property <float> scale: 1;
+    callback clicked();
+    HorizontalLayout {
+        spacing: 8px * root.scale;
+        VerticalLayout {
+            alignment: center;
+            ButtonGlyph { key-label: root.key-label; scale: root.scale; }
+        }
+        Text {
+            text: root.label;
+            color: root.emphasized || hint-hit.has-hover ? nxe-theme.text-primary : nxe-theme.text-secondary;
+            font-size: 13px * root.scale;
+            font-weight: root.emphasized ? 600 : 400;
+            vertical-alignment: center;
+        }
+    }
+    hint-hit := TouchArea {
+        enabled: root.interactive;
+        clicked => { root.clicked(); }
+    }
+}
+
+/// Rounded action button under the hero title ("A Details", "Play").
+export component PillButton inherits Rectangle {
+    in property <string> key-label;
+    in property <string> label;
+    in property <float> scale: 1;
+    /// Filled green (the page's main action).
+    in property <bool> primary;
+    /// Controller focus ring.
+    in property <bool> focused;
+    /// Game page size (46 px instead of 40 px).
+    in property <bool> tall;
+    callback clicked();
+    height: (root.tall ? 46px : 40px) * root.scale;
+    width: pill-row.preferred-width;
+    border-radius: self.height / 2;
+    background: root.primary ? (pill-hit.has-hover || root.focused ? nxe-theme.green-bright : nxe-theme.green)
+        : pill-hit.has-hover || root.focused ? nxe-theme.chip-hover : nxe-theme.chip;
+    border-width: root.focused ? 2px * root.scale : 0px;
+    border-color: nxe-theme.glow;
+    drop-shadow-color: root.focused ? nxe-theme.glow-shadow : transparent;
+    drop-shadow-blur: 16px * root.scale;
+    animate background { duration: 120ms; }
+    pill-row := HorizontalLayout {
+        padding-left: (root.key-label == "" ? 18px : 9px) * root.scale;
+        padding-right: (root.tall ? 24px : 18px) * root.scale;
+        spacing: 10px * root.scale;
+        if root.key-label != "": VerticalLayout {
+            alignment: center;
+            ButtonGlyph {
+                key-label: root.key-label;
+                inverted: root.primary;
+                scale: root.scale * (root.tall ? 28 : 26) / 22;
+            }
+        }
+        Text {
+            text: root.label;
+            color: root.primary ? nxe-theme.on-green : nxe-theme.text-primary;
+            font-size: (root.tall ? 16px : 14px) * root.scale;
+            font-weight: root.primary ? 700 : 600;
+            vertical-alignment: center;
+        }
+    }
+    pill-hit := TouchArea { clicked => { root.clicked(); } }
+}
+
+/// One cover in the hero row. `focus` (0..1) drives the green glow; the
+/// reflection is drawn as a few flipped slices fading out downwards, since
+/// Slint has no alpha masks.
+export component HeroTile inherits Rectangle {
+    in property <image> cover;
+    in property <bool> has-cover;
+    /// The game's own icon, drawn on a cover-less tile.
+    in property <image> icon;
+    in property <bool> has-icon;
+    in property <string> title;
+    in property <bool> favorite;
+    in property <float> focus-level;
+    in property <float> reflect;
+    /// Reflection depth as a share of the cover height.
+    in property <float> reflection-ratio: 0.3;
+    in property <float> scale: 1;
+    callback clicked();
+    callback scrolled(int);
+
+    private property <length> radius: 8px * root.scale;
+    private property <length> reflection: root.height * root.reflection-ratio;
+    private property <int> slices: 6;
+
+    // Soft dark shadow under every cover.
+    Rectangle {
+        border-radius: root.radius;
+        background: nxe-theme.bg-deep;
+        drop-shadow-color: nxe-theme.tile-shadow;
+        drop-shadow-blur: 24px * root.scale;
+        drop-shadow-offset-y: 10px * root.scale;
+    }
+    // Green ring + glow on the focused cover.
+    if root.focus-level > 0.01: Rectangle {
+        x: -3px * root.scale;
+        y: -3px * root.scale;
+        width: root.width + 6px * root.scale;
+        height: root.height + 6px * root.scale;
+        border-radius: root.radius + 3px * root.scale;
+        background: nxe-theme.glow.with-alpha(root.focus-level);
+        drop-shadow-color: nxe-theme.glow-shadow.with-alpha(0.55 * root.focus-level);
+        drop-shadow-blur: 30px * root.scale;
+    }
+    Rectangle {
+        border-radius: root.radius;
+        clip: true;
+        background: nxe-theme.bg-panel-strong;
+        if root.has-cover: Image {
+            source: root.cover;
+            width: parent.width;
+            height: parent.height;
+            image-fit: ImageFit.cover;
+        }
+        if !root.has-cover: Rectangle {
+            background: @linear-gradient(160deg, nxe-theme.guide-pick-start.darker(0.6) 0%, nxe-theme.guide-pick-end.darker(1.4) 100%);
+            if root.has-icon: Rectangle {
+                width: parent.width * 0.56;
+                height: self.width;
+                x: (parent.width - self.width) / 2;
+                y: parent.height * 0.2;
+                border-radius: 10px * root.scale;
+                clip: true;
+                background: nxe-theme.bg-deep;
+                drop-shadow-color: nxe-theme.tile-shadow;
+                drop-shadow-blur: 16px * root.scale;
+                Image {
+                    width: parent.width;
+                    height: parent.height;
+                    source: root.icon;
+                    image-fit: ImageFit.cover;
+                }
+            }
+            Text {
+                x: 12px * root.scale;
+                y: parent.height - self.height - 12px * root.scale;
+                width: parent.width - 24px * root.scale;
+                text: root.title;
+                color: nxe-theme.toast-text;
+                font-size: 15px * root.scale;
+                font-weight: 600;
+                wrap: word-wrap;
+            }
+        }
+    }
+    if root.favorite: Rectangle {
+        width: 8px * root.scale;
+        height: 8px * root.scale;
+        x: parent.width - 14px * root.scale;
+        y: 6px * root.scale;
+        border-radius: 4px * root.scale;
+        background: nxe-theme.green-bright;
+    }
+    // Floor reflection.
+    if root.has-cover && root.reflect > 0.005: Rectangle {
+        y: root.height + 8px * root.scale;
+        height: root.reflection;
+        for k in root.slices: Rectangle {
+            y: k * root.reflection / root.slices;
+            height: root.reflection / root.slices + 1px;
+            clip: true;
+            opacity: root.reflect * (1 - k / root.slices);
+            Image {
+                y: -k * root.reflection / root.slices;
+                width: root.width;
+                height: root.height;
+                source: root.cover;
+                image-fit: ImageFit.cover;
+                transform-scale-y: -1;
+            }
+        }
+    }
+    BrowseTouchArea {
+        clicked => { root.clicked(); }
+        scrolled(delta) => { root.scrolled(delta); }
+    }
+}
+
+/// Notification pop-up: a dark pill with a glowing orb carrying the logo.
+export component Toast inherits Rectangle {
+    in property <string> message;
+    in property <bool> shown;
+    in property <float> scale: 1;
+    out property <float> progress: root.shown ? 1 : 0;
+    animate progress { duration: 420ms; easing: cubic-bezier(0.2, 0.8, 0.2, 1); }
+    visible: root.progress > 0.001;
+    opacity: root.progress;
+    height: 60px * root.scale;
+    width: Math.min(620px * root.scale, Math.max(380px * root.scale, toast-text.preferred-width + 96px * root.scale));
+    border-radius: self.height / 2;
+    background: nxe-theme.toast-bg;
+    border-width: 1px;
+    border-color: nxe-theme.toast-ring;
+    drop-shadow-color: nxe-theme.tile-shadow;
+    drop-shadow-blur: 30px * root.scale;
+    drop-shadow-offset-y: 10px * root.scale;
+    Rectangle {
+        x: 12px * root.scale;
+        y: (parent.height - self.height) / 2;
+        width: 38px * root.scale;
+        height: 38px * root.scale;
+        border-radius: self.height / 2;
+        background: @radial-gradient(circle, nxe-theme.jewel-center 0%, nxe-theme.jewel-center 45%, nxe-theme.jewel-rim 100%);
+        border-width: 1.5px * root.scale;
+        border-color: nxe-theme.jewel-ring;
+        drop-shadow-color: nxe-theme.glow-shadow;
+        drop-shadow-blur: 16px * root.scale;
+        // The Xenia360 mark, as on the boot orb.
+        Image {
+            source: @image-url("assets/logo-mark.svg");
+            width: 28px * root.scale;
+            height: 28px * root.scale;
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+        }
+        // Top gloss.
+        Rectangle {
+            x: parent.width * 0.2;
+            y: 2.5px * root.scale;
+            width: parent.width * 0.6;
+            height: parent.height * 0.36;
+            border-radius: self.height / 2;
+            background: @linear-gradient(180deg, nxe-theme.jewel-gloss 0%, transparent 100%);
+        }
+    }
+    toast-text := Text {
+        x: 64px * root.scale;
+        width: parent.width - 86px * root.scale;
+        height: parent.height;
+        text: root.message;
+        color: nxe-theme.toast-text;
+        font-size: 14px * root.scale;
+        font-weight: 600;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+}
+
+/// A 24×24 stroke icon drawn from SVG path data.
+export component GuideIcon inherits Path {
+    in property <string> icon;
+    in property <color> tint;
+    in property <float> scale: 1;
+    width: 20px * root.scale;
+    height: 20px * root.scale;
+    viewbox-width: 24;
+    viewbox-height: 24;
+    commands: root.icon;
+    stroke: root.tint;
+    stroke-width: 2px * root.scale;
+    fill: transparent;
+}
+
+/// Icon path data (24×24 viewbox, stroke only).
+export global Icons {
+    out property <string> play: "M 7 5 L 19 12 L 7 19 Z";
+    out property <string> home: "M 3 11 L 12 4 L 21 11 M 5 10 L 5 20 L 19 20 L 19 10";
+    out property <string> grid: "M 3 4 L 10 4 L 10 11 L 3 11 Z M 14 4 L 21 4 L 21 11 L 14 11 Z M 3 14 L 10 14 L 10 21 L 3 21 Z M 14 14 L 21 14 L 21 21 L 14 21 Z";
+    out property <string> star: "M 12 3 L 14.6 8.6 L 20.6 9.2 L 16 13.2 L 17.4 19.2 L 12 16 L 6.6 19.2 L 8 13.2 L 3.4 9.2 L 9.4 8.6 Z";
+    out property <string> clock: "M 21 12 A 9 9 0 1 1 3 12 A 9 9 0 1 1 21 12 M 12 7 L 12 12 L 15 14";
+    out property <string> search: "M 18 11 A 7 7 0 1 1 4 11 A 7 7 0 1 1 18 11 M 16.5 16.5 L 21 21";
+    out property <string> gear: "M 15 12 A 3 3 0 1 1 9 12 A 3 3 0 1 1 15 12 M 12 2 L 12 5 M 12 19 L 12 22 M 2 12 L 5 12 M 19 12 L 22 12 M 4.9 4.9 L 7 7 M 17 17 L 19.1 19.1 M 4.9 19.1 L 7 17 M 17 7 L 19.1 4.9";
+    out property <string> power: "M 12 3 L 12 12 M 6.3 7.3 A 8 8 0 1 0 17.7 7.3";
+    out property <string> swap: "M 4 8 L 18 8 M 14 4 L 18 8 L 14 12 M 20 16 L 6 16 M 10 12 L 6 16 L 10 20";
+    out property <string> download: "M 12 4 L 12 15 M 7 10 L 12 15 L 17 10 M 5 20 L 19 20";
+    out property <string> refresh: "M 20 12 A 8 8 0 1 1 17.7 6.3 M 20 4 L 20 9 L 15 9";
+    out property <string> theme: "M 21 12 A 9 9 0 1 1 3 12 A 9 9 0 1 1 21 12 M 12 3 L 12 21";
+    out property <string> picture: "M 4 5 L 20 5 L 20 19 L 4 19 Z M 4 16 L 9 11 L 13 15 L 16 12 L 20 16 M 17 9 A 1.5 1.5 0 1 1 14 9 A 1.5 1.5 0 1 1 17 9";
+    out property <string> person: "M 16 8 A 4 4 0 1 1 8 8 A 4 4 0 1 1 16 8 M 4 21 C 5.5 17 8.5 15 12 15 C 15.5 15 18.5 17 20 21";
+}
+
+/// Startup animation: ribbons sweep in, the orb with the logo blooms, then
+/// the name fades up. Pure property animation; ~2.8 s, skippable.
+export component BootSplash inherits Rectangle {
+    in property <float> scale: 1;
+    in property <bool> active: true;
+    in property <bool> controller;
+    callback skip();
+
+    // Set once the window is on screen, so the sequence is not spent before
+    // the first frame appears.
+    in property <bool> go: false;
+    private property <float> t: root.go ? 1 : 0;
+    animate t { duration: 2800ms; easing: linear; }
+    private property <float> fade: root.active ? 1 : 0;
+    animate fade { duration: 450ms; easing: ease-in; }
+    visible: root.fade > 0.001;
+    opacity: root.fade;
+    background: @radial-gradient(circle, nxe-theme.boot-center 0%, nxe-theme.boot-mid 55%, nxe-theme.boot-edge 100%);
+
+    private property <float> sec: root.t * 2.8;
+    pure function seg(a: float, b: float) -> float {
+        return Math.max(0, Math.min(1, (root.sec - a) / (b - a)));
+    }
+    pure function ease-out(x: float) -> float {
+        return 1 - Math.pow(1 - x, 3);
+    }
+
+    // Ribbons, revealed left to right.
+    for ribbon[i] in [
+        { path: "M -60 520 C 240 380 480 600 760 470 C 960 380 1160 300 1340 360", start: 0.2, end: 1.8, alpha: 0.55, width: 2.5 },
+        { path: "M -60 560 C 280 470 520 640 820 520 C 1000 450 1180 400 1340 430", start: 0.35, end: 2.25, alpha: 0.3, width: 1.5 },
+        { path: "M -60 300 C 260 220 560 380 860 280 C 1020 230 1180 180 1340 220", start: 0.5, end: 2.6, alpha: 0.35, width: 2 },
+    ]: Rectangle {
+        width: root.width * root.ease-out(root.seg(ribbon.start, ribbon.end));
+        height: root.height;
+        clip: true;
+        Path {
+            width: root.width;
+            height: root.height;
+            viewbox-width: 1280;
+            viewbox-height: 720;
+            commands: ribbon.path;
+            fill: transparent;
+            stroke: (i == 0 ? nxe-theme.boot-ribbon : i == 1 ? nxe-theme.boot-ribbon-silver : nxe-theme.boot-ribbon-deep).with-alpha(ribbon.alpha);
+            stroke-width: ribbon.width * 1px * root.scale;
+        }
+    }
+
+    private property <length> cx: root.width / 2;
+    private property <length> cy: root.height * 0.42;
+
+    // Expanding rings.
+    for ring[i] in [{ start: 0.9, end: 2.3, alpha: 0.7 }, { start: 1.15, end: 2.75, alpha: 0.5 }]: Rectangle {
+        private property <float> p: root.seg(ring.start, ring.end);
+        width: 100px * root.scale;
+        height: 100px * root.scale;
+        x: root.cx - self.width / 2;
+        y: root.cy - self.height / 2;
+        border-radius: self.width / 2;
+        border-width: 2px * root.scale;
+        border-color: nxe-theme.orb-light.with-alpha(ring.alpha);
+        visible: self.p > 0 && self.p < 1;
+        opacity: self.p < 0.4 ? self.p / 0.4 * 0.9 : 0.9 * (1 - (self.p - 0.4) / 0.6);
+        transform-scale: 0.4 + 2.2 * self.p;
+    }
+
+    // The orb.
+    Rectangle {
+        private property <float> p: root.seg(0.4, 1.7);
+        private property <float> pulse: root.sec >= 1.7
+            ? (Math.sin(Math.mod(animation-tick(), 2400ms) / 2400ms * 360deg) + 1) / 2 : 0;
+        width: 140px * root.scale;
+        height: 140px * root.scale;
+        x: root.cx - self.width / 2;
+        y: root.cy - self.height / 2;
+        border-radius: self.width / 2;
+        background: @radial-gradient(circle, nxe-theme.orb-core 0%, nxe-theme.orb-mid 30%, nxe-theme.orb-dark 70%, nxe-theme.orb-deep 100%);
+        drop-shadow-color: nxe-theme.glow-shadow;
+        drop-shadow-blur: (60 + 30 * self.pulse) * 1px * root.scale;
+        opacity: Math.min(1, self.p / 0.25);
+        transform-scale: self.p < 0.6 ? 0.05 + 1.1 * root.ease-out(self.p / 0.6) : 1.15 - 0.15 * ((self.p - 0.6) / 0.4);
+        Image {
+            source: @image-url("assets/logo-mark.svg");
+            width: 92px * root.scale;
+            height: 92px * root.scale;
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+        }
+    }
+
+    // Name and tagline.
+    Rectangle {
+        private property <float> p: root.ease-out(root.seg(1.6, 2.4));
+        y: root.cy + 110px * root.scale + (1 - self.p) * 12px * root.scale;
+        height: 90px * root.scale;
+        opacity: self.p;
+        VerticalLayout {
+            alignment: start;
+            spacing: 4px * root.scale;
+            HorizontalLayout {
+                alignment: center;
+                Text {
+                    text: "XENIA";
+                    color: nxe-theme.boot-text;
+                    font-size: 52px * root.scale;
+                    font-weight: 300;
+                    letter-spacing: 3px * root.scale;
+                }
+                Text {
+                    text: "360";
+                    color: nxe-theme.glow;
+                    font-size: 52px * root.scale;
+                    font-weight: 600;
+                    letter-spacing: 3px * root.scale;
+                }
+            }
+            Text {
+                text: "LOADING YOUR LIBRARY";
+                color: nxe-theme.boot-sub;
+                font-size: 15px * root.scale;
+                letter-spacing: 3px * root.scale;
+                horizontal-alignment: center;
+            }
+        }
+    }
+
+    // Skip hint.
+    HorizontalLayout {
+        private property <float> p: root.seg(2.2, 2.8);
+        y: root.height - 60px * root.scale;
+        height: 22px * root.scale;
+        alignment: center;
+        spacing: 6px * root.scale;
+        opacity: self.p;
+        Text {
+            text: root.controller ? "Press" : "Press any key to skip";
+            color: nxe-theme.boot-sub;
+            font-size: 13px * root.scale;
+            vertical-alignment: center;
+        }
+        if root.controller: ButtonGlyph { key-label: "A"; scale: root.scale * 20 / 22; }
+        if root.controller: Text {
+            text: "to skip";
+            color: nxe-theme.boot-sub;
+            font-size: 13px * root.scale;
+            vertical-alignment: center;
+        }
+    }
+
+    TouchArea { clicked => { root.skip(); } }
+}

@@ -1,0 +1,31 @@
+// Windows resources for xenia360.exe: the app icon and version details shown
+// in Explorer's Properties dialog. Compiled by build.rs (windows-gnu target).
+#include <winver.h>
+
+1 ICON "xenia360.ico"
+
+VS_VERSION_INFO VERSIONINFO
+FILEVERSION     XENIA360_VERSION_COMMAS
+PRODUCTVERSION  XENIA360_VERSION_COMMAS
+FILEOS          VOS_NT_WINDOWS32
+FILETYPE        VFT_APP
+BEGIN
+  BLOCK "StringFileInfo"
+  BEGIN
+    BLOCK "040904B0"
+    BEGIN
+      VALUE "CompanyName",      "Xenia360"
+      VALUE "FileDescription",  "Xenia360"
+      VALUE "FileVersion",      XENIA360_VERSION_STR
+      VALUE "InternalName",     "xenia360"
+      VALUE "LegalCopyright",   "GPL-3.0-or-later"
+      VALUE "OriginalFilename", "xenia360.exe"
+      VALUE "ProductName",      "Xenia360"
+      VALUE "ProductVersion",   XENIA360_VERSION_STR
+    END
+  END
+  BLOCK "VarFileInfo"
+  BEGIN
+    VALUE "Translation", 0x409, 1200
+  END
+END

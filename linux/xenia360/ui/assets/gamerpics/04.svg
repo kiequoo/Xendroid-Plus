@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256">
+<!-- Xenia360 gamer picture "star" - original artwork -->
+<defs>
+  <linearGradient id="bg" x1="0" y1="0" x2="0.35" y2="1">
+    <stop offset="0" stop-color="#1f4fa8"/>
+    <stop offset="1" stop-color="#081634"/>
+  </linearGradient>
+  <radialGradient id="halo" cx="128" cy="132" r="118" gradientUnits="userSpaceOnUse">
+    <stop offset="0" stop-color="#ffe680" stop-opacity=".30"/>
+    <stop offset="1" stop-color="#ffe680" stop-opacity="0"/>
+  </radialGradient>
+  <linearGradient id="sheen" x1="0" y1="0" x2="0" y2="1">
+    <stop offset="0" stop-color="#ffffff" stop-opacity=".28"/>
+    <stop offset="1" stop-color="#ffffff" stop-opacity="0"/>
+  </linearGradient>
+  <radialGradient id="vignette" cx="128" cy="128" r="190" gradientUnits="userSpaceOnUse">
+    <stop offset=".6" stop-color="#000000" stop-opacity="0"/>
+    <stop offset="1" stop-color="#000000" stop-opacity=".45"/>
+  </radialGradient>
+</defs>
+<rect width="256" height="256" fill="url(#bg)"/>
+<rect width="256" height="256" fill="url(#halo)"/>
+
+  <polygon points="128.0,50.0 149.2,106.9 209.8,109.4 162.2,147.1 178.5,205.6 128.0,172.0 77.5,205.6 93.8,147.1 46.2,109.4 106.8,106.9" fill="#ffc933" stroke="#fff1b0" stroke-width="6" stroke-linejoin="round"/>
+  <polygon points="128.0,86.0 140.9,118.2 175.6,120.5 148.9,142.8 157.4,176.5 128.0,158.0 98.6,176.5 107.1,142.8 80.4,120.5 115.1,118.2" fill="#ffe27a"/>
+  <polygon points="68.0,60.0 57.5,63.5 54.0,74.0 50.5,63.5 40.0,60.0 50.5,56.5 54.0,46.0 57.5,56.5" fill="#ffffff"/>
+  <polygon points="216.0,74.0 208.8,76.8 206.0,84.0 203.2,76.8 196.0,74.0 203.2,71.2 206.0,64.0 208.8,71.2" fill="#ffffff"/>
+  <polygon points="216.0,206.0 206.8,208.8 204.0,218.0 201.2,208.8 192.0,206.0 201.2,203.2 204.0,194.0 206.8,203.2" fill="#cfe2ff"/>
+
+<rect width="256" height="256" fill="url(#vignette)"/>
+<path d="M0 0H256V92C180 120 80 118 0 104Z" fill="url(#sheen)"/>
+</svg>

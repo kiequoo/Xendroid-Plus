@@ -1,0 +1,36 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256">
+<!-- Xenia360 gamer picture "planet" - original artwork -->
+<defs>
+  <linearGradient id="bg" x1="0" y1="0" x2="0.35" y2="1">
+    <stop offset="0" stop-color="#1b2a6b"/>
+    <stop offset="1" stop-color="#05081e"/>
+  </linearGradient>
+  <radialGradient id="halo" cx="128" cy="132" r="118" gradientUnits="userSpaceOnUse">
+    <stop offset="0" stop-color="#9ccbff" stop-opacity=".30"/>
+    <stop offset="1" stop-color="#9ccbff" stop-opacity="0"/>
+  </radialGradient>
+  <linearGradient id="sheen" x1="0" y1="0" x2="0" y2="1">
+    <stop offset="0" stop-color="#ffffff" stop-opacity=".28"/>
+    <stop offset="1" stop-color="#ffffff" stop-opacity="0"/>
+  </linearGradient>
+  <radialGradient id="vignette" cx="128" cy="128" r="190" gradientUnits="userSpaceOnUse">
+    <stop offset=".6" stop-color="#000000" stop-opacity="0"/>
+    <stop offset="1" stop-color="#000000" stop-opacity=".45"/>
+  </radialGradient>
+</defs>
+<rect width="256" height="256" fill="url(#bg)"/>
+<rect width="256" height="256" fill="url(#halo)"/>
+
+  <circle cx="44" cy="52" r="3" fill="#fff"/><circle cx="214" cy="40" r="2.5" fill="#fff"/>
+  <circle cx="200" cy="214" r="3" fill="#fff"/><circle cx="36" cy="200" r="2" fill="#fff"/><circle cx="96" cy="30" r="2" fill="#cfe"/>
+  <defs><radialGradient id="p" cx="104" cy="104" r="90" gradientUnits="userSpaceOnUse">
+    <stop offset="0" stop-color="#ffcf8a"/><stop offset=".6" stop-color="#e0703a"/><stop offset="1" stop-color="#7a2a1c"/></radialGradient>
+    <clipPath id="front"><rect x="0" y="128" width="256" height="128" transform="rotate(-18 128 128)"/></clipPath></defs>
+  <ellipse cx="128" cy="128" rx="112" ry="28" fill="none" stroke="#bfe3ff" stroke-width="9" opacity=".75" transform="rotate(-18 128 128)"/>
+  <circle cx="128" cy="128" r="64" fill="url(#p)"/>
+  <path d="M70 112C100 120 156 120 190 108M66 140C104 150 156 148 192 134" stroke="#ffe1b5" stroke-width="7" fill="none" opacity=".45"/>
+  <g clip-path="url(#front)"><ellipse cx="128" cy="128" rx="112" ry="28" fill="none" stroke="#e8f5ff" stroke-width="9" transform="rotate(-18 128 128)"/></g>
+
+<rect width="256" height="256" fill="url(#vignette)"/>
+<path d="M0 0H256V92C180 120 80 118 0 104Z" fill="url(#sheen)"/>
+</svg>
