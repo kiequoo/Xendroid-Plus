@@ -42,7 +42,7 @@ GPU.
 ## Getting started
 
 1. Download `XeniaNexus-arm64.AppImage` from the
-   [latest release](https://github.com/kiequoo/Xendroid-Plus/releases/latest).
+   [latest release](https://github.com/kiequoo/Xenia-Nexus/releases/latest).
 2. Make it executable: `chmod +x XeniaNexus-arm64.AppImage`.
 3. On Armada, add it to Steam as a non-Steam game, with these launch options:
 
