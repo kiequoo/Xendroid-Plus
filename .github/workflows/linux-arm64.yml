@@ -2,7 +2,9 @@ name: Linux ARM64
 
 on:
   push:
-    branches: [main, linux/arm64, feat/xenia-nexus]
+    branches: [main, linux/arm64]
+    # A nexus-v* tag publishes a release (the paths filter doesn't apply to tags).
+    tags: ['nexus-v*']
     paths:
       - 'emulator-core/src/main/cpp/xenia/**'
       - 'linux/**'
@@ -13,6 +15,12 @@ on:
       - 'linux/**'
       - '.github/workflows/linux-arm64.yml'
   workflow_dispatch:
+
+# A new push to a pull request replaces its older build. Builds of main and the
+# other branches always finish.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   build-linux-arm64:
@@ -163,46 +171,20 @@ jobs:
         if: steps.cache-linuxdeploy.outputs.cache-hit == 'true'
         run: echo "$HOME/linuxdeploy" >> $GITHUB_PATH
 
-      - name: Build Xenia Nexus launcher
-        env:
-          CC: clang-21
-          CMAKE_C_COMPILER_LAUNCHER: sccache
-          SCCACHE_GHA_ENABLED: "true"
-        run: |
-          cmake -S linux/nexus -B linux/nexus/build \
-            -G "Ninja Multi-Config" \
-            -DCMAKE_C_COMPILER=clang-21 \
-            -DCMAKE_C_COMPILER_LAUNCHER=sccache
-          cmake --build linux/nexus/build --config Release
-          nexus_bin=linux/nexus/build/Release/xenia-nexus
-          if [ ! -f "$nexus_bin" ]; then
-            # Fallback: Ninja Multi-Config may put it without sub-directory
-            nexus_bin=$(find linux/nexus/build -name "xenia-nexus" -type f | head -n1)
-          fi
-          if [ -z "$nexus_bin" ] || [ ! -f "$nexus_bin" ]; then
-            echo "::error::xenia-nexus binary not found after build"
-            find linux/nexus/build -type f -name "xenia*" || true
-            exit 1
-          fi
-          echo "NEXUS_BIN=$nexus_bin" >> $GITHUB_ENV
-
       - name: Build XeniaNexus AppImage
         run: |
           xenia_bin=emulator-core/src/main/cpp/xenia/build/bin/Linux/Release/xenia_edge
-          nexus_bin=$NEXUS_BIN
 
-          for f in "$xenia_bin" "$nexus_bin"; do
-            if [ ! -f "$f" ]; then
-              echo "::error::binary not found: $f"; exit 1
-            fi
-            if ! file "$f" | grep -q "aarch64"; then
-              echo "::error::$f is not an aarch64 binary"; file "$f"; exit 1
-            fi
-          done
+          if [ ! -f "$xenia_bin" ]; then
+            echo "::error::binary not found: $xenia_bin"; exit 1
+          fi
+          if ! file "$xenia_bin" | grep -q "aarch64"; then
+            echo "::error::$xenia_bin is not an aarch64 binary"; file "$xenia_bin"; exit 1
+          fi
 
-          strip --strip-debug "$xenia_bin" "$nexus_bin"
+          strip --strip-debug "$xenia_bin"
 
-          # --- Assemble the unified AppDir ---
+          # --- Assemble the AppDir ---
           APPDIR=artifacts/xenia_nexus
 
           # Nexus icons
@@ -212,34 +194,26 @@ jobs:
                "${APPDIR}/usr/share/icons/hicolor/${size}x${size}/apps/xenia-nexus.png"
           done
 
-          # Fonts: beside the launcher binary at usr/bin/fonts/ so cfg_exe_dir()
-          # (which returns the directory of the running binary) finds them.
-          # linux/nexus/ui/fonts/ ships Play (OFL) as Phase 1 fallback;
-          # Selawik will replace it once added to that directory.
-          mkdir -p "${APPDIR}/usr/bin/fonts"
-          cp linux/nexus/ui/fonts/*.ttf "${APPDIR}/usr/bin/fonts/"
-
           # Step 1: let linuxdeploy assemble the AppDir (no --output yet).
-          # Both binaries end up in usr/bin/; libs are bundled.
+          # The binary ends up in usr/bin/; libs are bundled.
           linuxdeploy --appdir "$APPDIR" \
             --executable "$xenia_bin" \
-            --executable "$nexus_bin" \
             --desktop-file linux/nexus/assets/xenia-nexus.desktop \
             --icon-file linux/nexus/assets/icon/256.png
 
-          # Step 2: install our custom AppRun routing script.
-          # linuxdeploy creates AppRun as a SYMLINK -> usr/bin/xenia-nexus (the
+          # Step 2: install our AppRun script.
+          # linuxdeploy creates AppRun as a SYMLINK -> usr/bin/xenia_edge (the
           # desktop file's Exec name).  A plain cp follows the symlink and
-          # overwrites the real launcher ELF with the routing script, leaving
-          # usr/bin/xenia-nexus as a shell script that execs itself — infinite
-          # loop, blank screen on the Odin.  Remove the symlink first so we
-          # write a real file and leave the ELF at usr/bin/xenia-nexus intact.
+          # overwrites the real ELF with the script, leaving usr/bin/xenia_edge
+          # as a shell script that execs itself — infinite loop, blank screen on
+          # the Odin.  Remove the symlink first so we write a real file and leave
+          # the ELF at usr/bin/xenia_edge intact.
           rm -f "${APPDIR}/AppRun"
           cp linux/nexus/assets/AppRun "${APPDIR}/AppRun"
           chmod +x "${APPDIR}/AppRun"
-          # Sanity: launcher ELF must not have been clobbered.
-          file "${APPDIR}/usr/bin/xenia-nexus" | grep -q ELF \
-            || { echo "::error::usr/bin/xenia-nexus is not an ELF — clobbered by AppRun cp"; exit 1; }
+          # Sanity: the emulator ELF must not have been clobbered.
+          file "${APPDIR}/usr/bin/xenia_edge" | grep -q ELF \
+            || { echo "::error::usr/bin/xenia_edge is not an ELF — clobbered by AppRun cp"; exit 1; }
 
           # Step 3: squash the AppDir into an AppImage.
           ARCH=aarch64 linuxdeploy-plugin-appimage --appdir "$APPDIR"
@@ -255,3 +229,20 @@ jobs:
           name: xenia-app-linux-arm64
           path: artifacts/release/XeniaNexus-arm64.AppImage
           if-no-files-found: error
+
+  release:
+    name: Publish release
+    needs: build-linux-arm64
+    if: startsWith(github.ref, 'refs/tags/nexus-v')
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: xenia-app-linux-arm64
+
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: XeniaNexus-arm64.AppImage
+          fail_on_unmatched_files: true

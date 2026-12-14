@@ -2,8 +2,8 @@
 Type=Application
 Name=Xenia Nexus
 GenericName=Xbox 360 Emulator
-Comment=Xbox 360 dashboard launcher with native arm64 xenia
-Exec=xenia-nexus
+Comment=Xbox 360 emulator, native arm64
+Exec=xenia_edge
 Icon=xenia-nexus
 Categories=Game;Emulator;
 Keywords=xbox;360;emulator;xenia;
