@@ -50,9 +50,12 @@ GPU.
    /usr/libexec/armada/armada-game-launch %command%
    ```
 
-4. Open it and pick a game.
+4. Open it. The first time, choose **File → Scan Folder for Games…** and pick
+   your game folder. After that, choose a game with the d-pad and **A**, or
+   double-tap it.
 
-To start a game directly, pass its path to the AppImage.
+To start a game directly, pass its path to the AppImage. To quit, exit the game
+from Steam.
 
 Emulator settings are stored in `~/.local/share/Xenia/`, in
 `xenia-edge.config.toml` and, per game, `config/<TitleID>.config.toml`.

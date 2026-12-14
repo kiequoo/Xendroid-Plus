@@ -51,6 +51,21 @@
 
 #include "version.h"
 
+#if !XE_PLATFORM_xendroid
+#include <thread>
+
+#include <wx/aui/framemanager.h>
+#include <wx/frame.h>
+#include <wx/msgdlg.h>
+
+#include "xenia/app/directory_scanner.h"
+#include "xenia/ui/game_list_panel_wx.h"
+#include "xenia/ui/game_scan_progress_dialog_wx.h"
+#include "xenia/ui/window_wx.h"
+
+DECLARE_path(target);
+#endif
+
 DECLARE_bool(debug);
 
 DECLARE_string(hid);
@@ -216,11 +231,20 @@ void EmulatorWindow::ShutdownGraphicsSystemPresenterPainting() {
 void EmulatorWindow::OnEmulatorInitialized() {
   emulator_initialized_ = true;
   window_->SetMainMenuEnabled(true);
+#if !XE_PLATFORM_xendroid
+  InitializeGameLibrary();
+  // Fullscreen is for a running game. With the game list up it would hide the
+  // menu bar, so it waits for the first launch.
+  if (cvars::fullscreen && (!game_list_panel_ || target_pending_launch_)) {
+    SetFullscreen(true);
+  }
+#else
   // When the user can see that the emulator isn't initializing anymore (the
   // menu isn't disabled), enter fullscreen if requested.
   if (cvars::fullscreen) {
     SetFullscreen(true);
   }
+#endif
 
   if (IsUseNexusForGameBarEnabled()) {
     XELOGE(
@@ -228,8 +252,9 @@ void EmulatorWindow::OnEmulatorInitialized() {
         "controller hotkeys!!!");
   }
 
-  // Create a thread to listen for controller hotkeys.
-  if (cvars::controller_hotkeys) {
+  // Create a thread to listen for controller hotkeys and, where there is a
+  // game list, controller navigation.
+  if (cvars::controller_hotkeys || game_list_panel_) {
     Gamepad_HotKeys_Listener =
         threading::Thread::Create({}, [&] { GamepadHotKeys(); });
     Gamepad_HotKeys_Listener->set_name("Gamepad HotKeys Listener");
@@ -306,6 +331,11 @@ bool EmulatorWindow::Initialize() {
         MenuItem::Create(MenuItem::Type::kString, "&Open...", "Ctrl+O",
                          std::bind(&EmulatorWindow::FileOpen, this)));
     file_menu->AddChild(std::move(recent_menu));
+#if !XE_PLATFORM_xendroid
+    file_menu->AddChild(MenuItem::Create(
+        MenuItem::Type::kString, "Scan Folder for &Games...",
+        std::bind(&EmulatorWindow::FileAddGames, this)));
+#endif
     file_menu->AddChild(MenuItem::Create(MenuItem::Type::kSeparator));
     zar_menu->AddChild(
         MenuItem::Create(MenuItem::Type::kString, "Create",
@@ -441,6 +471,10 @@ bool EmulatorWindow::Initialize() {
     XELOGE("Failed to open the platform window");
     return false;
   }
+
+#if !XE_PLATFORM_xendroid
+  CreateGameList();
+#endif
 
   Profiler::SetUserIO(kZOrderProfiler, window_.get(), nullptr, nullptr);
 
@@ -1491,6 +1525,7 @@ void EmulatorWindow::GamepadHotKeys() {
   auto input_sys = emulator_->input_system();
 
   if (input_sys) {
+    std::array<uint16_t, XUserMaxUserCount> previous_buttons = {};
     while (true) {
       // Collect controller states while holding the lock
       std::array<std::pair<bool, X_INPUT_STATE>, XUserMaxUserCount>
@@ -1509,15 +1544,41 @@ void EmulatorWindow::GamepadHotKeys() {
       for (uint32_t user_index = 0; user_index < XUserMaxUserCount;
            ++user_index) {
         if (controller_states[user_index].first) {
-          if (ProcessControllerHotkey(
-                  controller_states[user_index].second.gamepad.buttons)
-                  .rumble) {
+          uint16_t buttons =
+              controller_states[user_index].second.gamepad.buttons;
+          if (cvars::controller_hotkeys &&
+              ProcessControllerHotkey(buttons).rumble) {
             // Enable Vibration
             VibrateController(input_sys, user_index, true);
 
             // Disable Vibration
             VibrateController(input_sys, user_index, false);
           }
+#if !XE_PLATFORM_xendroid
+          // Game list navigation, on press only so a held d-pad doesn't run
+          // away.
+          uint16_t pressed = buttons & ~previous_buttons[user_index];
+          if (game_list_panel_ && !emulator_->is_title_open() &&
+              (pressed & (X_INPUT_GAMEPAD_DPAD_UP |
+                          X_INPUT_GAMEPAD_DPAD_DOWN | X_INPUT_GAMEPAD_A))) {
+            app_context_.CallInUIThread([this, pressed]() {
+              // Not while a dialog is over the list, or during a launch.
+              if (target_pending_launch_ || !game_list_panel_->IsEnabled()) {
+                return;
+              }
+              if (pressed & X_INPUT_GAMEPAD_DPAD_UP) {
+                game_list_panel_->MoveSelection(-1);
+              } else if (pressed & X_INPUT_GAMEPAD_DPAD_DOWN) {
+                game_list_panel_->MoveSelection(1);
+              } else if (pressed & X_INPUT_GAMEPAD_A) {
+                game_list_panel_->ActivateSelected();
+              }
+            });
+          }
+#endif
+          previous_buttons[user_index] = buttons;
+        } else {
+          previous_buttons[user_index] = 0;
         }
       }
 
@@ -1659,8 +1720,12 @@ xe::X_STATUS EmulatorWindow::RunTitle(
 
     ClearDialogs();
 
+#if !XE_PLATFORM_xendroid
+    ShowLaunchError(log_msg);
+#else
     xe::ui::ImGuiDialog::ShowMessageBox(imgui_drawer_.get(),
                                         "Title Launch Failed!", log_msg);
+#endif
 
     return X_STATUS_NO_SUCH_FILE;
   }
@@ -1691,6 +1756,9 @@ xe::X_STATUS EmulatorWindow::RunTitle(
     return X_STATUS_UNSUCCESSFUL;
   }
 
+#if !XE_PLATFORM_xendroid
+  return LaunchTitleFromUI(abs_path);
+#else
   auto result = emulator_->LaunchPath(abs_path);
 
   disable_hotkeys_ = false;
@@ -1716,7 +1784,282 @@ xe::X_STATUS EmulatorWindow::RunTitle(
   }
 
   return result;
+#endif
 }
+
+#if !XE_PLATFORM_xendroid
+// The game list, library and launch sequence below follow xenia-edge's
+// EmulatorWindow at e25bfd824, the version this tree's game_list_panel_wx and
+// game_library come from.
+
+void EmulatorWindow::CreateGameList() {
+  auto* wx_window = dynamic_cast<ui::WxWindow*>(window_.get());
+  if (!wx_window) {
+    return;
+  }
+  auto* aui = wx_window->aui_manager();
+
+  // Lock the frame to the right size while the render surface is still the only
+  // center pane, so its measured size is accurate.
+  aui->Update();
+  wx_window->EnsureInitialRenderSurfaceSize();
+
+  // The list shares the center area with the render surface; only one of them
+  // is visible at a time.
+  game_list_panel_ = new GameListPanel(wx_window->frame(), this);
+  game_list_panel_->SetLaunchCallback(
+      [this](const std::filesystem::path& path) { RunTitle(path); });
+  game_list_panel_->SetSelectionChangedCallback(
+      [this]() { ApplyContentVisibility(); });
+  aui->AddPane(game_list_panel_,
+               wxAuiPaneInfo().Name("game_list").CenterPane());
+  aui->Update();
+  wx_window->SetContentVisibilityCallback(
+      [this]() { ApplyContentVisibility(); });
+
+  target_pending_launch_ = !cvars::target.empty();
+  ApplyContentVisibility();
+}
+
+void EmulatorWindow::ApplyContentVisibility() {
+  auto* wx_window = dynamic_cast<ui::WxWindow*>(window_.get());
+  if (!wx_window || !game_list_panel_) {
+    return;
+  }
+  auto* aui = wx_window->aui_manager();
+  auto* render_pane = wx_window->render_panel();
+  if (!aui || !render_pane) {
+    return;
+  }
+
+  bool show_render = window_->IsFullscreen() || emulator_->is_title_open() ||
+                     target_pending_launch_;
+
+  auto& render_info = aui->GetPane(render_pane);
+  auto& list_info = aui->GetPane(game_list_panel_);
+  if (render_info.IsOk()) {
+    render_info.Show(show_render);
+  }
+  if (list_info.IsOk()) {
+    list_info.Show(!show_render);
+  }
+  aui->Update();
+  // AUI's pane.Show() doesn't always hide the underlying wxWindow.
+  render_pane->Show(show_render);
+  game_list_panel_->Show(!show_render);
+  if (show_render) {
+    render_pane->Raise();
+    render_pane->SetFocus();
+  } else {
+    game_list_panel_->Raise();
+    game_list_panel_->FocusSearch();
+  }
+}
+
+void EmulatorWindow::InitializeGameLibrary() {
+  game_library_ =
+      std::make_unique<GameLibrary>(emulator_->storage_root() / "library");
+  game_library_->Load();
+
+  emulator_->on_launch.AddListener(
+      [this](uint32_t title_id, const std::string_view title_name) {
+        app_context_.CallInUIThread(
+            [this, title_id, name = std::string(title_name)]() {
+              AddLaunchedTitleToLibrary(title_id, name);
+              target_pending_launch_ = false;
+              UpdateTitle();
+              ApplyContentVisibility();
+            });
+      });
+  emulator_->set_disc_provider([this](uint32_t title_id) {
+    std::vector<Emulator::TitleDisc> discs;
+    if (auto* entry = game_library_->Find(title_id)) {
+      for (const auto& p : entry->paths) {
+        discs.push_back({p.label, p.path});
+      }
+    }
+    return discs;
+  });
+  emulator_->set_disc_recorder([this](uint32_t title_id,
+                                      const std::string& label,
+                                      const std::filesystem::path& path) {
+    game_library_->AddDisc(title_id, std::string(), path, label);
+  });
+
+  if (game_list_panel_ && !emulator_->is_title_open()) {
+    game_list_panel_->Reload();
+  }
+}
+
+void EmulatorWindow::AddLaunchedTitleToLibrary(uint32_t title_id,
+                                               const std::string& name) {
+  const auto& launched = emulator_->last_launch_path();
+  game_library_->AddDisc(title_id, name, launched, std::string());
+  // The disc just booted becomes the default for next launch.
+  game_library_->SetDefaultPath(title_id, launched);
+
+  // Take the running title's icon from the profile if there is no art yet.
+  std::error_code ec;
+  if (title_id == 0 ||
+      std::filesystem::exists(game_library_->IconPath(title_id), ec)) {
+    return;
+  }
+  auto* xam_state = emulator_->kernel_state()
+                        ? emulator_->kernel_state()->xam_state()
+                        : nullptr;
+  auto* pm = xam_state ? xam_state->profile_manager() : nullptr;
+  if (!pm) {
+    return;
+  }
+  for (uint8_t slot = 0; slot < XUserMaxUserCount; ++slot) {
+    auto* profile = pm->GetProfile(slot);
+    if (!profile) {
+      continue;
+    }
+    auto icon = profile->GetTitleIcon(title_id);
+    if (!icon.empty()) {
+      game_library_->SetIcon(title_id, icon);
+      break;
+    }
+  }
+}
+
+void EmulatorWindow::ShowLaunchError(const std::string& message) {
+  // A wx dialog: with no game running there is no presenter to draw ImGui.
+  auto* wx_window = dynamic_cast<ui::WxWindow*>(window_.get());
+  wxMessageBox(wxString::FromUTF8(message), "Title Launch Failed",
+               wxOK | wxICON_ERROR,
+               wx_window ? wx_window->frame() : nullptr);
+}
+
+xe::X_STATUS EmulatorWindow::LaunchTitleFromUI(
+    const std::filesystem::path& abs_path) {
+  // LaunchPath runs on its own thread, so a second activation could start a
+  // second one.
+  if (target_pending_launch_) {
+    XELOGW("RunTitle: launch already in progress, ignoring");
+    return X_STATUS_UNSUCCESSFUL;
+  }
+
+  // Graphics and audio are only created once a title is wanted, after its
+  // per-game overrides are applied. Drop any left by a failed launch.
+  ShutdownGraphicsSystemPresenterPainting();
+  emulator_->ShutdownSubsystems();
+  config::ReloadConfig();
+  config::LoadGameConfigForFile(abs_path);
+  if (auto status = emulator_->SetupSubsystems(); XFAILED(status)) {
+    XELOGE("Failed to setup subsystems: {:08X}", status);
+    ShowLaunchError("Failed to start graphics or audio.\n\nCheck xenia.log.");
+    return status;
+  }
+
+  // Before swap chain creation so it picks up the right size.
+  if (cvars::fullscreen && !window_->IsFullscreen()) {
+    SetFullscreen(true);
+  }
+  auto resolution = xe::gpu::GraphicsSystem::GetInternalDisplayResolution();
+  window_->SetDesiredLogicalSize(resolution.first, resolution.second);
+  // The render surface must be visible before the swap chain is created, or it
+  // has zero area.
+  target_pending_launch_ = true;
+  ApplyContentVisibility();
+  if (auto* wx_window = dynamic_cast<ui::WxWindow*>(window_.get())) {
+    wx_window->EnsureInitialRenderSurfaceSize();
+  }
+  SetupGraphicsSystemPresenterPainting();
+
+  // LaunchPath blocks, and calls back into the UI thread.
+  std::thread([this, abs_path]() {
+    auto result = emulator_->LaunchPath(abs_path);
+    app_context_.CallInUIThread([this, result, abs_path]() {
+      disable_hotkeys_ = false;
+      ClearDialogs();
+      target_pending_launch_ = false;
+      if (result) {
+        XELOGE("Failed to launch target: {:08X}", result);
+        emulator_->file_system()->Clear();
+        ApplyContentVisibility();
+        ShowLaunchError("Failed to launch title.\n\nCheck xenia.log.");
+        return;
+      }
+      AddRecentlyLaunchedTitle(abs_path, emulator_->title_name());
+      if (auto xam = emulator_->kernel_state()
+                         ->GetKernelModule<kernel::xam::XamModule>("xam.xex")) {
+        xam->loader_data().host_path = xe::path_to_utf8(abs_path);
+      }
+      ApplyContentVisibility();
+    });
+  }).detach();
+
+  return X_STATUS_SUCCESS;
+}
+
+void EmulatorWindow::FileAddGames() {
+  auto file_picker = xe::ui::FilePicker::Create();
+  file_picker->set_mode(ui::FilePicker::Mode::kOpen);
+  file_picker->set_type(ui::FilePicker::Type::kDirectory);
+  file_picker->set_title("Select directory to scan for games");
+  if (!recently_launched_titles_.empty()) {
+    file_picker->set_initial_directory(
+        recently_launched_titles_[0].path_to_file.parent_path());
+  }
+
+  if (!file_picker->Show(window_.get())) {
+    return;
+  }
+  auto selected = file_picker->selected_files();
+  if (selected.empty() || !game_library_) {
+    return;
+  }
+
+  ui::GameScanProgressDialog::InstalledTitleMap already_installed;
+  for (const auto& g : game_library_->entries()) {
+    auto& discs = already_installed[g.title_id];
+    for (const auto& p : g.paths) {
+      discs.push_back({p.path, p.label});
+    }
+  }
+
+  using PendingImport = ui::GameScanProgressDialog::PendingImport;
+  auto import_cb =
+      [this](std::vector<std::vector<PendingImport>> groups) -> bool {
+    size_t imported = 0;
+    for (const auto& group : groups) {
+      if (group.empty()) {
+        continue;
+      }
+      const auto& primary = group.front().game;
+      const std::string name = ResolveImportName(primary);
+      bool changed = false;
+      for (const auto& pi : group) {
+        changed |= game_library_->AddDisc(primary.title_id, name, pi.game.path,
+                                          pi.disc_label);
+      }
+      if (!changed) {
+        continue;
+      }
+      // A moved file reimports at its new path, so drop any now-missing ones.
+      game_library_->PruneMissingPaths(primary.title_id);
+      // STFS provides an icon; XEX/ISO don't.
+      if (!primary.icon_png.empty()) {
+        game_library_->SetIcon(primary.title_id, primary.icon_png);
+      }
+      ++imported;
+    }
+    XELOGI("FileAddGames: imported {} title(s)", imported);
+    if (game_list_panel_ && !emulator_->is_title_open()) {
+      game_list_panel_->Reload();
+    }
+    return true;
+  };
+
+  auto* wx_window = dynamic_cast<ui::WxWindow*>(window_.get());
+  ui::GameScanProgressDialog dialog(
+      wx_window ? wx_window->frame() : nullptr, selected[0],
+      std::move(already_installed), std::move(import_cb), wxString());
+  dialog.ShowModal();
+}
+#endif  // !XE_PLATFORM_xendroid
 
 void EmulatorWindow::RunPreviouslyPlayedTitle() {
   if (recently_launched_titles_.size() >= 1) {
