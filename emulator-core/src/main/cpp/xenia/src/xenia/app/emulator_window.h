@@ -29,6 +29,8 @@
 namespace xe {
 namespace app {
 
+class GameListPanel;
+
 struct RecentTitleEntry {
   std::string title_name;
   std::filesystem::path path_to_file;
@@ -74,9 +76,8 @@ class EmulatorWindow {
   ui::WindowedAppContext& app_context() const { return app_context_; }
   ui::Window* window() const { return window_.get(); }
   ui::ImGuiDrawer* imgui_drawer() const { return imgui_drawer_.get(); }
-  // Xendroid's EmulatorWindow doesn't hold a GameLibrary instance; return nullptr
-  // so game_list_panel_wx compiles cleanly and shows an empty list on Linux.
-  GameLibrary* game_library() const { return nullptr; }
+  // Desktop only: null on Android, and until the emulator has initialized.
+  GameLibrary* game_library() const { return game_library_.get(); }
 
   ui::Presenter* GetGraphicsSystemPresenter() const;
   void SetupGraphicsSystemPresenterPainting();
@@ -239,6 +240,18 @@ class EmulatorWindow {
 
   void ClearDialogs();
 
+#if !XE_PLATFORM_xendroid
+  // Desktop game list. On Android the library UI is Jetpack Compose.
+  void CreateGameList();
+  void InitializeGameLibrary();
+  void AddLaunchedTitleToLibrary(uint32_t title_id, const std::string& name);
+  // Shows the game list or the render surface, whichever applies.
+  void ApplyContentVisibility();
+  void FileAddGames();
+  xe::X_STATUS LaunchTitleFromUI(const std::filesystem::path& abs_path);
+  void ShowLaunchError(const std::string& message);
+#endif
+
   Emulator* emulator_;
   ui::WindowedAppContext& app_context_;
   EmulatorWindowListener window_listener_;
@@ -254,6 +267,12 @@ class EmulatorWindow {
   bool initializing_shader_storage_ = false;
 
   std::vector<RecentTitleEntry> recently_launched_titles_;
+
+  std::unique_ptr<GameLibrary> game_library_;
+  // Owned by the wx frame; null where there is no game list.
+  GameListPanel* game_list_panel_ = nullptr;
+  // A launch is under way, so the render surface must stay visible.
+  bool target_pending_launch_ = false;
 };
 
 }  // namespace app
