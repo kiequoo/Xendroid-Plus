@@ -45,6 +45,7 @@ Our changes to it:
 | `src/app.rs`, `ui/app.slint` | With a bundled emulator: no download, browse or Canary/Edge switching |
 | `src/emulator/config.rs` | With a bundled emulator: no V-sync, FPS counter or Mute settings, and its own `readback_resolve` values |
 | `src/app.rs` | The Steam shortcut points at `$APPIMAGE` rather than the temporary mount |
+| `src/library/scanner.rs` | Lists XBLA packages that are named `.xex` |
 | `src/browser.rs`, `ui/browser.slint`, `src/app.rs`, `ui/app.slint` | A built-in file and folder browser in place of the desktop's dialog |
 
 ---
