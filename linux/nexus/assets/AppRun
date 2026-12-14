@@ -1,0 +1,8 @@
+#!/bin/sh
+# Xenia Nexus — AppRun. Passes every argument on to xenia_edge.
+set -e
+SELF_DIR="$(dirname "$(readlink -f "$0")")"
+export APPDIR="${APPDIR:-$SELF_DIR}"
+
+
+exec "$APPDIR/usr/bin/xenia_edge" "$@"
