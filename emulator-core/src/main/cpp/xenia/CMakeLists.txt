@@ -325,6 +325,11 @@ else()
   add_compile_options(
     $<$<COMPILE_LANGUAGE:CXX>:-Wno-switch>
     $<$<COMPILE_LANGUAGE:CXX>:-Wno-attributes>
+    # Clang 16+ promotes incompatible pointer types to an error in C even with
+    # -w; suppress it globally so the vendored FFmpeg (which mixes AVCodec/FFCodec
+    # pointer types) compiles cleanly. Present in xenia-edge already.
+    $<$<COMPILE_LANGUAGE:C>:-Wno-incompatible-pointer-types>
+    $<$<COMPILE_LANGUAGE:C>:-Wno-implicit-function-declaration>
   )
 
   # Clang-specific C++ warnings (matches AppleClang too)
@@ -398,7 +403,7 @@ else()
     link_directories(${GTK3_LIBRARY_DIRS})
     add_compile_options(${GTK3_CFLAGS_OTHER})
 
-    link_libraries(stdc++fs dl lz4 m pthread rt)
+    link_libraries(stdc++fs dl m pthread rt)
 
     # Link group so executables resolve circular static-lib deps.
     set(CMAKE_EXE_LINKER_FLAGS "${CMAKE_EXE_LINKER_FLAGS} -Wl,--start-group")
