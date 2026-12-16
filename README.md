@@ -26,7 +26,7 @@ project, and keeps taking emulator updates from Xendroid+.
   folders.
 
 Android features such as touch controls, the in-game menu, save states, the
-performance HUD, frame generation and Xbox Live netplay are not part of this build.
+performance HUD and frame generation are not part of this build.
 
 For a controller-driven dashboard instead of the desktop interface, see
 [kiequoo/Xenia360](https://github.com/kiequoo/Xenia360), our fork of
@@ -59,6 +59,16 @@ from Steam.
 
 Emulator settings are stored in `~/.local/share/Xenia/`, in
 `xenia-edge.config.toml` and, per game, `config/<TitleID>.config.toml`.
+
+## Netplay
+
+Netplay is off by default. Pick **System Link** or **Xbox Live** from the
+selector above the game list (or press **X**) before starting a game. The choice
+is saved. For one game only, right-click it, choose **Config Overrides…** and
+set `network_mode` (`1` System Link, `2` Xbox Live).
+
+**Netplay Settings…** picks the Xbox Live server and whether to open router
+ports with UPnP.
 
 ## Building
 

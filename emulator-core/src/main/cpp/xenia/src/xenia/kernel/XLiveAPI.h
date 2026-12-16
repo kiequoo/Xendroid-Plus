@@ -90,6 +90,17 @@ class XLiveAPI {
 
   void SetNetworkMode(uint32_t mode);
 
+  // Changes the mode while no title is running; the next launch initializes it.
+  // The caller saves the config.
+  void ResetNetworkMode(int32_t mode);
+
+  // The servers in api_list, for a settings screen.
+  std::vector<std::string> SavedServers() const;
+
+  // Like ResetNetworkMode: changes the server and UPnP while no title is
+  // running. An empty address means the default server.
+  void ResetServerSettings(const std::string& address, bool use_upnp);
+
   bool SelectNetworkMode(uint32_t mode, bool update_desired = true);
 
   int32_t GetDesiredNetworkMode() const;

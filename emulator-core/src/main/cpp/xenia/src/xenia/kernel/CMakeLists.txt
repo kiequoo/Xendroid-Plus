@@ -34,6 +34,11 @@ target_link_libraries(xenia-kernel PUBLIC
   LibJuice::LibJuiceStatic libminiupnpc-static
   xenia-apu xenia-base xenia-cpu xenia-hid xenia-vfs
 )
+# The netplay HTTP client on desktop Linux (util/http_client_linux.cc).
+if(NOT ANDROID AND NOT WIN32)
+  find_package(CURL REQUIRED)
+  target_link_libraries(xenia-kernel PUBLIC CURL::libcurl)
+endif()
 xe_target_defaults(xenia-kernel)
 
 if(XENIA_BUILD_TESTS)

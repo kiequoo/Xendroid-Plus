@@ -14,6 +14,8 @@
 #include <cmath>
 #include <cstring>
 
+#include <wx/checkbox.h>
+#include <wx/combobox.h>
 #include <wx/button.h>
 #include <wx/dcclient.h>
 #include <wx/dcmemory.h>
@@ -35,12 +37,14 @@
 #include "xenia/app/emulator_window.h"
 #include "xenia/app/game_compat_db.h"
 #include "xenia/base/chrono.h"
+#include "xenia/base/cvar.h"
 #include "xenia/base/chrono_steady_cast.h"
 #include "xenia/base/filesystem.h"
 #include "xenia/base/logging.h"
 #include "xenia/base/platform.h"
 #include "xenia/base/system.h"
 #include "xenia/emulator.h"
+#include "xenia/kernel/XLiveAPI.h"
 #include "xenia/kernel/kernel_state.h"
 #include "xenia/kernel/xam/profile_manager.h"
 #include "xenia/kernel/xam/user_profile.h"
@@ -57,6 +61,9 @@
 #endif
 
 #include <thread>
+
+DECLARE_bool(upnp);
+DECLARE_int32(network_mode);
 
 namespace xe {
 namespace app {
@@ -252,6 +259,22 @@ GameListPanel::GameListPanel(wxWindow* parent, EmulatorWindow* emulator_window)
     search_->SetFont(f);
   }
 
+  // Choice index == network_mode.
+  netplay_ = new wxChoice(this, wxID_ANY);
+  netplay_->Append(_("Netplay: Off"));
+  netplay_->Append(_("Netplay: System Link"));
+  netplay_->Append(_("Netplay: Xbox Live"));
+  netplay_->SetFont(search_->GetFont());
+  netplay_->SetSelection(std::clamp(cvars::network_mode, 0, 2));
+  netplay_->Bind(wxEVT_CHOICE, [this](wxCommandEvent& event) {
+    ApplyNetworkMode(event.GetSelection());
+  });
+
+  netplay_settings_ = new wxButton(this, wxID_ANY, _("Netplay Settings..."));
+  netplay_settings_->SetFont(search_->GetFont());
+  netplay_settings_->Bind(wxEVT_BUTTON,
+                          [this](wxCommandEvent&) { ShowNetplaySettings(); });
+
   list_ = new wxDataViewListCtrl(this, wxID_ANY, wxDefaultPosition,
                                  wxDefaultSize, wxDV_ROW_LINES | wxDV_SINGLE);
   list_->SetMinSize(wxSize(0, 0));
@@ -415,7 +438,11 @@ GameListPanel::GameListPanel(wxWindow* parent, EmulatorWindow* emulator_window)
   list_->Hide();
 
   auto* sizer = new wxBoxSizer(wxVERTICAL);
-  sizer->Add(search_, wxSizerFlags().Expand().Border(wxALL, 4));
+  auto* top_row = new wxBoxSizer(wxHORIZONTAL);
+  top_row->Add(search_, wxSizerFlags(1).Expand());
+  top_row->Add(netplay_, wxSizerFlags().Expand().Border(wxLEFT, 4));
+  top_row->Add(netplay_settings_, wxSizerFlags().Expand().Border(wxLEFT, 4));
+  sizer->Add(top_row, wxSizerFlags().Expand().Border(wxALL, 4));
   sizer->Add(loading_panel_,
              wxSizerFlags(1).Expand().Border(wxLEFT | wxRIGHT | wxBOTTOM, 4));
   sizer->Add(list_,
@@ -1150,6 +1177,51 @@ const GameListPanel::Entry* GameListPanel::SelectedEntry() const {
 std::filesystem::path GameListPanel::GetSelectedPath() const {
   const Entry* e = SelectedEntry();
   return e ? e->path : std::filesystem::path{};
+}
+
+void GameListPanel::CycleNetworkMode() {
+  ApplyNetworkMode((netplay_->GetSelection() + 1) % netplay_->GetCount());
+}
+
+void GameListPanel::ApplyNetworkMode(int mode) {
+  emulator_window_->SetNetworkMode(mode);
+  netplay_->SetSelection(std::clamp(cvars::network_mode, 0, 2));
+}
+
+void GameListPanel::ShowNetplaySettings() {
+  auto* emulator = emulator_window_->emulator();
+  auto* xlive = emulator ? emulator->GetXboxLiveAPI() : nullptr;
+  if (!xlive) {
+    return;
+  }
+
+  wxDialog dlg(wxGetTopLevelParent(this), wxID_ANY, _("Netplay Settings"));
+  auto* server = new wxComboBox(&dlg, wxID_ANY);
+  for (const auto& address : xlive->SavedServers()) {
+    server->Append(wxString::FromUTF8(address));
+  }
+  server->SetValue(wxString::FromUTF8(xe::kernel::XLiveAPI::GetApiAddress()));
+  server->SetMinSize(dlg.FromDIP(wxSize(460, -1)));
+  auto* use_upnp = new wxCheckBox(
+      &dlg, wxID_ANY, _("Open router ports automatically (UPnP)"));
+  use_upnp->SetValue(cvars::upnp);
+
+  auto* sizer = new wxBoxSizer(wxVERTICAL);
+  sizer->Add(new wxStaticText(&dlg, wxID_ANY,
+                              _("Xbox Live server (empty for the default):")),
+             wxSizerFlags().Border(wxALL, 8));
+  sizer->Add(server,
+             wxSizerFlags().Expand().Border(wxLEFT | wxRIGHT | wxBOTTOM, 8));
+  sizer->Add(use_upnp, wxSizerFlags().Border(wxALL, 8));
+  sizer->Add(dlg.CreateStdDialogButtonSizer(wxOK | wxCANCEL),
+             wxSizerFlags().Expand().Border(wxALL, 8));
+  dlg.SetSizerAndFit(sizer);
+  dlg.CentreOnParent();
+
+  if (dlg.ShowModal() == wxID_OK) {
+    emulator_window_->SetNetplayServer(server->GetValue().utf8_string(),
+                                       use_upnp->GetValue());
+  }
 }
 
 void GameListPanel::MoveSelection(int delta) {
