@@ -165,10 +165,10 @@ bool IsMemexportRange(uint32_t base_bytes, uint32_t size_bytes) const {
   return false;
 }
 
-bool VertexFetchInMemexportRange(const RegisterFile& regs,
-                                 const Shader& vertex_shader) const {
+bool AnyVertexFetchInMemexportRange(const RegisterFile& regs,
+                                    const Shader& shader) const {
   const Shader::ConstantRegisterMap& constant_map =
-      vertex_shader.constant_register_map();
+      shader.constant_register_map();
   for (uint32_t i = 0; i < xe::countof(constant_map.vertex_fetch_bitmap); ++i) {
     uint32_t vfetch_bits = constant_map.vertex_fetch_bitmap[i];
     uint32_t j;
@@ -187,6 +187,15 @@ bool VertexFetchInMemexportRange(const RegisterFile& regs,
     }
   }
   return false;
+}
+
+// Whether either shader fetches vertices from memexport output. Pixel shaders
+// fetch vertices too.
+bool VertexFetchInMemexportRange(const RegisterFile& regs,
+                                 const Shader& vertex_shader,
+                                 const Shader* pixel_shader) const {
+  return AnyVertexFetchInMemexportRange(regs, vertex_shader) ||
+         (pixel_shader && AnyVertexFetchInMemexportRange(regs, *pixel_shader));
 }
 
 // Resets all tracking, called from each backend's ShutdownContext.

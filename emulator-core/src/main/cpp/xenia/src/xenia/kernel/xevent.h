@@ -53,6 +53,13 @@ class XEvent : public XObject {
   void Query(uint32_t* out_type, uint32_t* out_state);
   void Clear();
 
+  void* wait_handle() const {
+    return event_ ? event_->native_handle() : nullptr;
+  }
+  uint64_t native_handle() const {
+    return reinterpret_cast<uint64_t>(wait_handle());
+  }
+
   bool Save(ByteStream* stream) override;
   static object_ref<XEvent> Restore(KernelState* kernel_state,
                                     ByteStream* stream);

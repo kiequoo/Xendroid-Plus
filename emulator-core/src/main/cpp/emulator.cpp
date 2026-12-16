@@ -577,6 +577,14 @@ static jint j_get_framerate_limit(JNIEnv* env, jobject thiz) {
     return static_cast<jint>(cvars::framerate_limit);
 }
 
+static void j_set_smart_30fps_lock(JNIEnv* env, jobject thiz, jboolean value) {
+    cvars::smart_30fps_lock = (value != JNI_FALSE);
+}
+
+static jboolean j_get_smart_30fps_lock(JNIEnv* env, jobject thiz) {
+    return cvars::smart_30fps_lock ? JNI_TRUE : JNI_FALSE;
+}
+
 int register_Emulator(JNIEnv* env){
     static const JNINativeMethod methods[] = {
             { "setup_game_path", "(Ljava/lang/String;)V", (void *) j_setup_game_path },
@@ -594,6 +602,8 @@ int register_Emulator(JNIEnv* env){
             { "boot_failure", "()Ljava/lang/String;", (void *) j_boot_failure },
             { "set_framerate_limit", "(I)V", (void *) j_set_framerate_limit },
             { "get_framerate_limit", "()I", (void *) j_get_framerate_limit },
+            { "set_smart_30fps_lock", "(Z)V", (void *) j_set_smart_30fps_lock },
+            { "get_smart_30fps_lock", "()Z", (void *) j_get_smart_30fps_lock },
     };
     return env->RegisterNatives(env->FindClass("xendroid/emulator/Emulator"),methods, sizeof(methods)/sizeof(methods[0]));
 }

@@ -1452,3 +1452,45 @@ endian = 'little'
       IMPORTED_LOCATION_${_xe_cfg_u} "${_xe_s2d_main}")
   endforeach()
 endif()
+
+# ==============================================================================
+# libjuice (MPL-2.0, v1.7.6) — ICE / STUN / TURN P2P transport
+# ==============================================================================
+set(_xe_save_build_shared "${BUILD_SHARED_LIBS}")
+set(BUILD_SHARED_LIBS OFF CACHE INTERNAL "")
+set(NO_SERVER ON CACHE INTERNAL "")
+set(NO_TESTS ON CACHE INTERNAL "")
+set(USE_NETTLE OFF CACHE INTERNAL "")
+set(WARNINGS_AS_ERRORS OFF CACHE INTERNAL "")
+add_subdirectory(libjuice EXCLUDE_FROM_ALL)
+if(_xe_save_build_shared)
+  set(BUILD_SHARED_LIBS "${_xe_save_build_shared}" CACHE INTERNAL "")
+else()
+  unset(BUILD_SHARED_LIBS CACHE)
+endif()
+foreach(_juice_target juice juice-static)
+  if(TARGET ${_juice_target})
+    if(MSVC)
+      target_compile_options(${_juice_target} PRIVATE /w)
+    else()
+      target_compile_options(${_juice_target} PRIVATE -w)
+    endif()
+  endif()
+endforeach()
+
+# ==============================================================================
+# miniupnpc (BSD-3-Clause, 2.3.5) — UPnP IGD port mapping & IPv6 pinhole
+# ==============================================================================
+set(UPNPC_BUILD_STATIC ON CACHE INTERNAL "")
+set(UPNPC_BUILD_SHARED OFF CACHE INTERNAL "")
+set(UPNPC_BUILD_TESTS OFF CACHE INTERNAL "")
+set(UPNPC_BUILD_SAMPLE OFF CACHE INTERNAL "")
+set(UPNPC_NO_INSTALL ON CACHE INTERNAL "")
+add_subdirectory(miniupnp/miniupnpc EXCLUDE_FROM_ALL)
+if(TARGET libminiupnpc-static)
+  if(MSVC)
+    target_compile_options(libminiupnpc-static PRIVATE /w)
+  else()
+    target_compile_options(libminiupnpc-static PRIVATE -w)
+  endif()
+endif()

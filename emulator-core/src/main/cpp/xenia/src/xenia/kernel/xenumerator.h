@@ -229,6 +229,11 @@ class XTitleEnumerator : public XEnumerator {
   XTitleEnumerator(KernelState* kernel_state, size_t items_per_enumerate)
       : XEnumerator(kernel_state, items_per_enumerate, sizeof(XTITLE_PLAYED)) {}
 
+  XTitleEnumerator(KernelState* kernel_state, size_t items_per_enumerate,
+                   size_t enumeration_offset)
+      : XEnumerator(kernel_state, items_per_enumerate, sizeof(XTITLE_PLAYED)),
+        current_item_(enumeration_offset) {}
+
   void AppendItem(const xam::TitleInfo& item) { items_.push_back(item); }
 
   uint32_t WriteItems(uint8_t* buffer_data, uint32_t buffer_size,
@@ -357,9 +362,9 @@ class ProfileEnumerator : public XEnumerator {
 
 class ContentEnumerator : public XEnumerator {
  public:
-  ContentEnumerator(KernelState* kernel_state, size_t items_per_enumerate)
-      : XEnumerator(kernel_state, items_per_enumerate,
-                    sizeof(xam::XCONTENT_DATA)) {}
+  ContentEnumerator(KernelState* kernel_state, size_t items_per_enumerate,
+                    size_t item_size = sizeof(xam::XCONTENT_DATA))
+      : XEnumerator(kernel_state, items_per_enumerate, item_size) {}
 
   size_t item_count() const { return items_.size(); }
 
@@ -379,6 +384,33 @@ class ContentEnumerator : public XEnumerator {
 
  private:
   std::vector<xam::XCONTENT_DATA> items_;
+  size_t current_item_ = 0;
+};
+
+class FriendsEnumerator : public XEnumerator {
+ public:
+  FriendsEnumerator(KernelState* kernel_state, size_t items_per_enumerate)
+      : XEnumerator(kernel_state, items_per_enumerate,
+                    sizeof(X_ONLINE_FRIEND)) {}
+
+  size_t item_count() const { return items_.size(); }
+
+  void AppendItem(const X_ONLINE_FRIEND& item) { items_.push_back(item); }
+
+  uint32_t WriteItems(uint8_t* buffer_data, uint32_t buffer_size,
+                      uint32_t* written_count) override;
+
+ protected:
+  friend class XEnumerator;
+  FriendsEnumerator() = default;
+  EnumeratorKind enumerator_kind() const override {
+    return EnumeratorKind::kStaticUntyped;
+  }
+  void SaveItems(ByteStream* stream) override {}
+  void RestoreItems(ByteStream* stream) override {}
+
+ private:
+  std::vector<X_ONLINE_FRIEND> items_;
   size_t current_item_ = 0;
 };
 

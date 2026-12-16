@@ -10,6 +10,14 @@ import xendroid.compose.R
  */
 enum class InGamePage { GRAPHICS, SYSTEM, HUD, CONTROLS, SESSION }
 
+/**
+ * The Xbox 360 Experience's Guide lays the same categories out with Session in the middle, where
+ * the Guide always opens: a blade or two either side of it, as the console's Guide has its Home
+ * blade in the middle. The side bar keeps [InGamePage]'s order.
+ */
+val guideOrder: List<InGamePage> =
+    listOf(InGamePage.GRAPHICS, InGamePage.SYSTEM, InGamePage.SESSION, InGamePage.HUD, InGamePage.CONTROLS)
+
 /** How a row reads, and what a controller's ←→ and A do on it. */
 enum class RowKind {
     /** A few choices side by side (pills): ←→ the one beside, A the next. */
@@ -50,7 +58,7 @@ enum class InGameAction(val kind: RowKind) {
     IMPORT_LSFG_DLL(RowKind.BUTTON), CLEAR_LSFG_CACHE(RowKind.BUTTON),
 
     // Performance
-    FPS_LIMIT(RowKind.CHOICE), REFRESH_RATE(RowKind.CYCLE), SUSTAINED_PERFORMANCE(RowKind.TOGGLE),
+    FPS_LIMIT(RowKind.CHOICE), SMART_30FPS_LOCK(RowKind.TOGGLE), REFRESH_RATE(RowKind.CYCLE), SUSTAINED_PERFORMANCE(RowKind.TOGGLE),
     PERFORMANCE_HINTS(RowKind.TOGGLE), BACKGROUND_POLICY(RowKind.CYCLE),
     /** GPU options switched live ([xendroid.compose.core.GpuLiveOption]): shaders that never stall
      *  the frame, 4x MSAA kept as 2x, cut-out transparency and the shading rate. */
@@ -77,6 +85,10 @@ enum class InGameAction(val kind: RowKind) {
     TOUCH_CONTROLS(RowKind.TOGGLE),
     /** Round 2: the touch controls' look: modern (dark glass) or classic (coloured buttons). */
     CONTROL_STYLE(RowKind.CHOICE),
+    /** Touch button label family: Xbox (A/B/X/Y) or PlayStation (✕/○/□/△). */
+    BUTTON_GLYPHS(RowKind.CYCLE),
+    /** Saved touch layout preset applied to the active title. */
+    TOUCH_PRESET(RowKind.CYCLE),
     ADAPTIVE_STICKS(RowKind.TOGGLE),
     /** U07: the free right side of the screen as a touchpad for the right stick. */
     TOUCH_CAMERA(RowKind.TOGGLE),
@@ -94,6 +106,8 @@ enum class InGameAction(val kind: RowKind) {
     // Session
     /** XSAV v3 per-game save states overlay (6 slots with thumbnails and undo). */
     SAVE_STATES(RowKind.BUTTON),
+    /** In-game P2P / Netplay status, offer generation, and remote invite panel. */
+    MULTIPLAYER_P2P(RowKind.BUTTON),
     VOLUME(RowKind.SLIDER), MUTE(RowKind.TOGGLE),
     /** Round 2: whether opening the menu pauses the game (every game). */
     PAUSE_ON_OPEN(RowKind.TOGGLE),
@@ -130,7 +144,7 @@ val inGamePageGroups: Map<InGamePage, List<MenuGroup>> = mapOf(
         MenuGroup(R.string.menu_group_driver, listOf(InGameAction.DRIVER_INFO)),
     ),
     InGamePage.SYSTEM to listOf(
-        MenuGroup(R.string.menu_group_frames, listOf(InGameAction.FPS_LIMIT, InGameAction.REFRESH_RATE)),
+        MenuGroup(R.string.menu_group_frames, listOf(InGameAction.FPS_LIMIT, InGameAction.SMART_30FPS_LOCK, InGameAction.REFRESH_RATE)),
         MenuGroup(R.string.menu_group_gpu, listOf(InGameAction.SMOOTH_SHADERS, InGameAction.MSAA_4X_AS_2X,
             InGameAction.CUTOUT_TRANSPARENCY, InGameAction.SHADING_RATE)),
         MenuGroup(R.string.menu_group_power, listOf(InGameAction.SUSTAINED_PERFORMANCE, InGameAction.PERFORMANCE_HINTS,
@@ -142,7 +156,8 @@ val inGamePageGroups: Map<InGamePage, List<MenuGroup>> = mapOf(
             InGameAction.HUD_OPACITY, InGameAction.HUD_COLORS)),
     ),
     InGamePage.CONTROLS to listOf(
-        MenuGroup(R.string.menu_group_touch, listOf(InGameAction.TOUCH_CONTROLS, InGameAction.CONTROL_STYLE, InGameAction.ADAPTIVE_STICKS,
+        MenuGroup(R.string.menu_group_touch, listOf(InGameAction.TOUCH_CONTROLS, InGameAction.CONTROL_STYLE,
+            InGameAction.BUTTON_GLYPHS, InGameAction.TOUCH_PRESET, InGameAction.ADAPTIVE_STICKS,
             InGameAction.TOUCH_CAMERA, InGameAction.EDIT_TOUCH_LAYOUT, InGameAction.SPLIT_SCREEN)),
         MenuGroup(R.string.menu_group_controllers, listOf(InGameAction.CONTROLLER_RUMBLE, InGameAction.KEY_MAPPING,
             InGameAction.PHONE_CONTROLLERS, InGameAction.UNBUFFERED_INPUT)),
@@ -151,6 +166,7 @@ val inGamePageGroups: Map<InGamePage, List<MenuGroup>> = mapOf(
     ),
     InGamePage.SESSION to listOf(
         MenuGroup(R.string.menu_group_save_states, listOf(InGameAction.SAVE_STATES)),
+        MenuGroup(R.string.mp_hub_title, listOf(InGameAction.MULTIPLAYER_P2P)),
         MenuGroup(R.string.menu_group_sound, listOf(InGameAction.VOLUME, InGameAction.MUTE)),
         MenuGroup(R.string.menu_group_game_changes, listOf(InGameAction.AUTO_SAVE, InGameAction.UNDO_SESSION, InGameAction.MAKE_GLOBAL)),
         MenuGroup(R.string.menu_group_menu, listOf(InGameAction.PAUSE_ON_OPEN)),
@@ -201,7 +217,14 @@ data class InGameMenuState(
     val advanced: Set<InGamePage> = emptySet(),
     /** Round 2: the chip under the controller's cursor in a [RowKind.MULTI] row. */
     val chip: Int = 0,
+    /** The Xbox 360 Experience's menu drawn as the console's Guide (the toggle under the categories, or Y) and not as the side bar. */
+    val guide: Boolean = false,
+    /** Which way the category last changed along [order]: -1 towards its start, 1 towards its end (the Guide's blade sound). */
+    val swing: Int = 0,
 ) {
+    /** The categories as laid out: the side bar's order, or the Guide's with Session in the middle. */
+    fun order(): List<InGamePage> = if (guide) guideOrder else InGamePage.entries
+
     /** The category's options as shown, what hardware navigation moves through: the common ones in
      *  their groups, then [InGameAction.MORE_OPTIONS] when the category has advanced ones, then
      *  those (still in their groups) when open. */
@@ -241,21 +264,31 @@ data class InGameMenuState(
     val action: InGameAction?
         get() = if (confirmingQuit || logPicker) null else actions().getOrNull(selected)
 
-    fun show(pause: Boolean): InGameMenuState =
-        copy(open = true, confirmingQuit = false, logPicker = false, pausedByMenu = pause)
+    /** Opens the menu; the Guide always opens on Session, whichever category it was left at. */
+    fun show(pause: Boolean): InGameMenuState {
+        val opened = copy(open = true, confirmingQuit = false, logPicker = false, pausedByMenu = pause, swing = 0)
+        return if (guide && page != InGamePage.SESSION) opened.copy(page = InGamePage.SESSION, chip = 0) else opened
+    }
 
     fun hide(): InGameMenuState = copy(open = false, confirmingQuit = false, logPicker = false, pausedByMenu = false)
 
     fun changePage(delta: Int): InGameMenuState {
         if (confirmingQuit || logPicker) return this
-        val pages = InGamePage.entries
-        return copy(page = pages[Math.floorMod(page.ordinal + delta, pages.size)], chip = 0)
+        val pages = order()
+        val at = pages.indexOf(page).coerceAtLeast(0)
+        return copy(page = pages[Math.floorMod(at + delta, pages.size)], chip = 0, swing = if (delta < 0) -1 else 1)
+    }
+
+    /** A category chosen by touch (a blade, the kept changes in the head), noting which way along [order] it lies; not while a modal sub-view (quit confirm or log picker) is up. */
+    fun goTo(target: InGamePage): InGameMenuState {
+        if (confirmingQuit || logPicker) return this
+        val pages = order()
+        return copy(page = target, chip = 0, swing = if (pages.indexOf(target) < pages.indexOf(page)) -1 else 1)
     }
 
     /** Switches directly to [target] unless a modal sub-view (quit confirm or log picker) is active. */
     fun goToPage(target: InGamePage): InGameMenuState {
-        if (confirmingQuit || logPicker) return this
-        return copy(page = target, chip = 0)
+        return goTo(target)
     }
 
     fun select(index: Int): InGameMenuState {

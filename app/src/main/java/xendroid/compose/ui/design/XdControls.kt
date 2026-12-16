@@ -10,6 +10,8 @@ import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
@@ -42,10 +44,12 @@ import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
@@ -53,6 +57,8 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.focus.FocusDirection
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -68,13 +74,16 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
@@ -86,7 +95,33 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import xendroid.compose.ui.x360.LocalX360Sound
+import xendroid.compose.ui.x360.X360KeyboardDialog
+import xendroid.compose.ui.x360.X360Sound
 import xendroid.compose.R
+
+/**
+ * Called when focus steps onto an element of one of the screens that the Xbox 360 Experience's tiles open,
+ * for the move sound of settings. Null (silent) everywhere else.
+ */
+val LocalFocusMove = staticCompositionLocalOf<(() -> Unit)?> { null }
+
+/**
+ * Called when a line is chosen (a click, A) in the lists of those screens that pick a category, for the console's select sound.
+ * Null (silent) everywhere else.
+ */
+val LocalSelectSound = staticCompositionLocalOf<(() -> Unit)?> { null }
+
+/** The settings move sound each time this element takes focus (the screens' own sounds are in [LocalFocusMove]). */
+fun Modifier.focusMoveSound(): Modifier = composed {
+    val move = LocalFocusMove.current
+    var had by remember { mutableStateOf(false) }
+    onFocusChanged {
+        val now = it.isFocused || it.hasFocus
+        if (now && !had) move?.invoke()
+        had = now
+    }
+}
 
 /**
  * Subtle edge fade for horizontally scrolling strips (tabs, chips, breadcrumbs) whenever content
@@ -172,6 +207,7 @@ fun Modifier.focusRing(shape: Shape, color: Color? = null, width: Dp = 2.dp): Mo
     val w = if (Xd.controller) width + 1.dp else width
     this
         .onFocusChanged { focused = it.isFocused || it.hasFocus }
+        .focusMoveSound()
         .then(if (focused) Modifier.border(w, ring, shape) else Modifier)
 }
 
@@ -191,12 +227,15 @@ fun XdButton(
     val c = Xd.colors
     val source = remember { MutableInteractionSource() }
     val pressed by source.collectIsPressedAsState()
-    val (bg, fg) = when (kind) {
+    val (bg0, fg0) = when (kind) {
         XdButtonKind.PRIMARY -> (if (pressed) lerp(c.acc, Color.Black, 0.14f) else c.acc) to c.onAcc
         XdButtonKind.SECONDARY -> (if (pressed) c.s4 else c.s3) to c.fg
         XdButtonKind.GHOST -> (if (pressed) c.s2 else Color.Transparent) to c.fg
         XdButtonKind.DANGER -> c.nothing.copy(alpha = if (pressed) 0.34f else 0.22f) to c.dangerText
     }
+    // Dimmed by the alpha set on the button below, which covers its fill and its text.
+    val bg = bg0
+    val fg = fg0
     val height = when (size) {
         XdButtonSize.SM -> if (c.controller) 36.dp else 32.dp
         XdButtonSize.MD -> if (c.controller) 42.dp else 38.dp
@@ -310,7 +349,7 @@ fun <T> XdSegmented(
     val c = Xd.colors
     Row(
         modifier
-            .clip(RoundedCornerShape(11.dp))
+            .clip(xdRound(11.dp))
             .background(c.s2)
             .padding(3.dp)
             .alpha(if (enabled) 1f else 0.4f),
@@ -318,7 +357,7 @@ fun <T> XdSegmented(
     ) {
         options.forEachIndexed { i, (value, label) ->
             val on = value == selected
-            val shape = RoundedCornerShape(8.dp)
+            val shape = xdRound(8.dp)
             Box(
                 Modifier
                     .focusRing(shape)
@@ -379,7 +418,15 @@ fun XdSwitch(
     }
 }
 
-/** The search box of the library and the settings lists. */
+/**
+ * The search box of the library and the settings lists. With [keyboardOnFocus] off, a controller that lands on it only
+ * selects it (outlined), and A, or a tap, brings the keyboard up: the settings lists, where the D-pad passes over the
+ * search on its way down the page and must not throw the keyboard up each time. In the Xbox 360 Experience that is the
+ * console's own keyboard (Android's never comes up), and the box takes the selection back when it closes; elsewhere it
+ * is the field itself, where B puts the keyboard away and leaves the box selected, and up and down leave it for the
+ * next control, as [controllerLeaves] does. Until A, the box shows the text and not the field, so there is nothing in
+ * it that could ask for the keyboard.
+ */
 @Composable
 fun XdSearchField(
     value: String,
@@ -387,14 +434,53 @@ fun XdSearchField(
     placeholder: String,
     modifier: Modifier = Modifier,
     height: Dp = 38.dp,
+    keyboardOnFocus: Boolean = true,
 ) {
     val c = Xd.colors
+    val keyboard = LocalSoftwareKeyboardController.current
+    val sound = LocalX360Sound.current
     var focused by remember { mutableStateOf(false) }
-    val shape = RoundedCornerShape(12.dp)
+    // Whether the field itself is in use (only asked when the keyboard does not come up on focus).
+    var editing by remember { mutableStateOf(false) }
+    // Whether the console's keyboard is up over the box (the Xbox 360 Experience, when the box waits for A).
+    var typing by remember { mutableStateOf(false) }
+    val console = !keyboardOnFocus && XdSkin.x360
+    val begin: () -> Unit = { if (console) typing = true else editing = true }
+    val box = remember { FocusRequester() }
+    val field = remember { FocusRequester() }
+    // Whether the key-down of a confirm press was taken here, so its key-up is too.
+    val held = remember { BooleanArray(1) }
+    // Set once the field has had focus, so that losing it (up, down, tapping elsewhere) ends the editing.
+    var gained by remember(editing) { mutableStateOf(false) }
+    val live = keyboardOnFocus || editing
+    val shape = xdRound(12.dp)
     val clearLabel = stringResource(R.string.xd_clear)
     Row(
         modifier
             .heightIn(min = height)
+            .then(
+                if (keyboardOnFocus) Modifier else Modifier
+                    .focusRequester(box)
+                    .onFocusChanged { focused = it.hasFocus }
+                    .focusable()
+                    .onKeyEvent { e ->
+                        val native = e.nativeKeyEvent
+                        val confirm = native.keyCode == KeyEvent.KEYCODE_BUTTON_A || e.key == Key.DirectionCenter ||
+                            e.key == Key.Enter || e.key == Key.NumPadEnter
+                        when {
+                            !confirm -> false
+                            e.type == KeyEventType.KeyUp -> held[0].also { held[0] = false }
+                            editing -> false
+                            else -> {
+                                held[0] = true
+                                begin()
+                                true
+                            }
+                        }
+                    }
+                    .pointerInput(Unit) { detectTapGestures { begin() } }
+                    .semantics { onClick { begin(); true } }
+            )
             .clip(shape)
             .background(c.s2)
             .then(if (focused) Modifier.border(1.5.dp, c.acc, shape) else Modifier)
@@ -405,15 +491,31 @@ fun XdSearchField(
         Icon(XdIcons.search, null, Modifier.size(17.dp), tint = c.fg3)
         Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
             if (value.isEmpty()) Text(placeholder, style = XdText.body, color = c.fg3, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            BasicTextField(
-                value = value,
-                onValueChange = onValueChange,
-                singleLine = true,
-                textStyle = XdText.body.copy(color = c.fg),
-                cursorBrush = SolidColor(c.acc),
-                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                modifier = Modifier.fillMaxWidth().onFocusChanged { focused = it.isFocused }.controllerLeaves { value.isEmpty() },
-            )
+            if (live) {
+                BasicTextField(
+                    value = value,
+                    onValueChange = onValueChange,
+                    singleLine = true,
+                    textStyle = XdText.body.copy(color = c.fg),
+                    cursorBrush = SolidColor(c.acc),
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                    modifier = Modifier.fillMaxWidth()
+                        .then(
+                            if (keyboardOnFocus) Modifier.onFocusChanged { focused = it.isFocused } else Modifier
+                                .focusRequester(field)
+                                .onFocusChanged {
+                                    if (it.isFocused) gained = true else if (gained) editing = false
+                                }
+                        )
+                        .controllerLeaves(onBack = if (keyboardOnFocus) null else ({
+                            keyboard?.hide()
+                            runCatching { box.requestFocus() }
+                            editing = false
+                        })) { value.isEmpty() },
+                )
+            } else if (value.isNotEmpty()) {
+                Text(value, style = XdText.body, color = c.fg, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
         }
         if (value.isNotEmpty()) {
             Box(
@@ -429,9 +531,23 @@ fun XdSearchField(
             }
         }
     }
+    if (!keyboardOnFocus && editing) LaunchedEffect(Unit) { runCatching { field.requestFocus() } }
+    if (typing) X360KeyboardDialog(
+        text = value,
+        onText = { sound(X360Sound.KEY); onValueChange(it) },
+        onClose = {
+            sound(X360Sound.CLOSE)
+            typing = false
+            runCatching { box.requestFocus() }
+        },
+        prompt = placeholder,
+    )
 }
 
-/** A one-line text input (config values, names); [mono] for paths and arguments. */
+/**
+ * A one-line text input (config values, names); [mono] for paths and arguments. With [keyboardOnFocus] off, a
+ * controller that lands on it only selects it, and A (or a tap) brings the keyboard up (see [XdTextInputConfirm]).
+ */
 @Composable
 fun XdTextInput(
     value: String,
@@ -441,10 +557,15 @@ fun XdTextInput(
     mono: Boolean = true,
     enabled: Boolean = true,
     width: Dp = 200.dp,
+    keyboardOnFocus: Boolean = true,
 ) {
+    if (!keyboardOnFocus) {
+        XdTextInputConfirm(value, onValueChange, modifier, placeholder, mono, enabled, width)
+        return
+    }
     val c = Xd.colors
     var focused by remember { mutableStateOf(false) }
-    val shape = RoundedCornerShape(10.dp)
+    val shape = xdRound(10.dp)
     val style = if (mono) XdText.mono.copy(fontSize = 13.sp) else XdText.body
     Box(
         modifier
@@ -467,6 +588,97 @@ fun XdTextInput(
 }
 
 /**
+ * [XdTextInput] for a controller, where landing on the box with the D-pad must not throw the keyboard up: the box is
+ * only selected (outlined) until A is pressed or it is tapped, and then the field takes focus and the keyboard comes
+ * up. B puts the keyboard away and leaves the box selected; up and down leave it for the next control, as
+ * [controllerLeaves] does. Until then the box shows the text and not the field, so there is nothing in it that
+ * could ask for the keyboard.
+ */
+@Composable
+private fun XdTextInputConfirm(
+    value: String,
+    onValueChange: (String) -> Unit,
+    modifier: Modifier,
+    placeholder: String,
+    mono: Boolean,
+    enabled: Boolean,
+    width: Dp,
+) {
+    val c = Xd.colors
+    val keyboard = LocalSoftwareKeyboardController.current
+    var focused by remember { mutableStateOf(false) }
+    // Whether the field itself is in use; until then the box only shows the text.
+    var editing by remember { mutableStateOf(false) }
+    val box = remember { FocusRequester() }
+    val field = remember { FocusRequester() }
+    // Whether the key-down of a confirm press was taken here, so its key-up is too.
+    val held = remember { BooleanArray(1) }
+    val shape = xdRound(10.dp)
+    val style = if (mono) XdText.mono.copy(fontSize = 13.sp) else XdText.body
+    Box(
+        modifier
+            .widthIn(max = width)
+            .height(34.dp)
+            .focusRequester(box)
+            .onFocusChanged { focused = it.hasFocus }
+            .focusable(enabled)
+            .onKeyEvent { e ->
+                val native = e.nativeKeyEvent
+                val confirm = native.keyCode == KeyEvent.KEYCODE_BUTTON_A || e.key == Key.DirectionCenter ||
+                    e.key == Key.Enter || e.key == Key.NumPadEnter
+                when {
+                    !enabled || !confirm -> false
+                    e.type == KeyEventType.KeyUp -> held[0].also { held[0] = false }
+                    editing -> false
+                    else -> {
+                        held[0] = true
+                        editing = true
+                        true
+                    }
+                }
+            }
+            .pointerInput(enabled) { detectTapGestures { if (enabled) editing = true } }
+            .semantics { onClick { if (enabled) editing = true; true } }
+            .clip(shape)
+            .background(c.s3)
+            .then(if (focused) Modifier.border(1.5.dp, c.acc, shape) else Modifier)
+            .padding(horizontal = 11.dp)
+            .alpha(if (enabled) 1f else 0.4f),
+        contentAlignment = Alignment.CenterStart,
+    ) {
+        if (editing) {
+            // Set once the field has had focus, so that losing it (up, down, tapping elsewhere) ends the editing.
+            var gained by remember { mutableStateOf(false) }
+            if (value.isEmpty()) Text(placeholder, style = style, color = c.fg3, maxLines = 1)
+            BasicTextField(
+                value = value, onValueChange = onValueChange, singleLine = true, enabled = enabled,
+                textStyle = style.copy(color = c.fg), cursorBrush = SolidColor(c.acc),
+                modifier = Modifier.fillMaxWidth()
+                    .focusRequester(field)
+                    .onFocusChanged {
+                        if (it.isFocused) {
+                            gained = true
+                        } else if (gained) {
+                            editing = false
+                        }
+                    }
+                    .controllerLeaves(onBack = {
+                        keyboard?.hide()
+                        runCatching { box.requestFocus() }
+                        editing = false
+                    }) { value.isEmpty() },
+            )
+            LaunchedEffect(Unit) { runCatching { field.requestFocus() } }
+        } else {
+            Text(
+                value.ifEmpty { placeholder }, style = style, color = if (value.isEmpty()) c.fg3 else c.fg,
+                maxLines = 1, overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}
+
+/**
  * For a text field: a controller that lands in it can always get out. Compose lets the D-pad out
  * of a text field only when its keys come from a D-pad device, and most controllers' D-pads are a
  * hat axis whose keys come from the joystick: the field kept them as cursor moves, and the focus
@@ -475,9 +687,10 @@ fun XdTextInput(
  * arrows, the on-screen keyboard's too, still move the cursor. A controller's B (the Back
  * [xendroid.compose.MainActivity] turns it into, or the pad's own Back) leaves the field too,
  * closing the keyboard, where it used to leave the screen, or the app from the library; the
- * phone's own Back is left alone. A (the D-pad's centre) shows the keyboard again.
+ * phone's own Back is left alone. A (the D-pad's centre) shows the keyboard again. A field that is
+ * only entered on a press of A (see [XdTextInputConfirm]) says in [onBack] what its B does instead.
  */
-fun Modifier.controllerLeaves(singleLine: Boolean = true, isEmpty: () -> Boolean): Modifier = composed {
+fun Modifier.controllerLeaves(singleLine: Boolean = true, onBack: (() -> Unit)? = null, isEmpty: () -> Boolean): Modifier = composed {
     val focus = LocalFocusManager.current
     val keyboard = LocalSoftwareKeyboardController.current
     onPreviewKeyEvent { e ->
@@ -493,8 +706,12 @@ fun Modifier.controllerLeaves(singleLine: Boolean = true, isEmpty: () -> Boolean
             back -> {
                 // Taken on release, as Back is, with its press kept from what is behind.
                 if (e.type == KeyEventType.KeyUp && !native.isCanceled) {
-                    keyboard?.hide()
-                    if (!focus.moveFocus(FocusDirection.Down) && !focus.moveFocus(FocusDirection.Up)) focus.clearFocus()
+                    if (onBack != null) {
+                        onBack()
+                    } else {
+                        keyboard?.hide()
+                        if (!focus.moveFocus(FocusDirection.Down) && !focus.moveFocus(FocusDirection.Up)) focus.clearFocus()
+                    }
                 }
                 true
             }
@@ -528,7 +745,7 @@ fun <T> XdSelect(
     val c = Xd.colors
     var open by remember { mutableStateOf(false) }
     val label = options.firstOrNull { it.first == selected }?.second ?: placeholder ?: selected?.toString().orEmpty()
-    val shape = RoundedCornerShape(10.dp)
+    val shape = xdRound(10.dp)
     Box(modifier) {
         Row(
             Modifier
@@ -576,7 +793,7 @@ fun XdStepper(
     val prevDesc = stringResource(R.string.xd_step_previous)
     val nextDesc = stringResource(R.string.xd_step_next)
     Row(
-        modifier.clip(RoundedCornerShape(10.dp)).background(c.s3).padding(2.dp).alpha(if (enabled) 1f else 0.4f),
+        modifier.clip(xdRound(10.dp)).background(c.s3).padding(2.dp).alpha(if (enabled) 1f else 0.4f),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(2.dp),
     ) {
@@ -599,7 +816,7 @@ private fun StepArrow(icon: ImageVector, description: String, enabled: Boolean, 
     val c = Xd.colors
     val source = remember { MutableInteractionSource() }
     val pressed by source.collectIsPressedAsState()
-    val shape = RoundedCornerShape(8.dp)
+    val shape = xdRound(8.dp)
     Box(
         Modifier
             .focusRing(shape)
@@ -663,7 +880,7 @@ fun XdChipSeparator() {
 @Composable
 fun XdLink(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, style: TextStyle = XdText.labelSm) {
     val c = Xd.colors
-    val shape = RoundedCornerShape(6.dp)
+    val shape = xdRound(6.dp)
     Text(
         text, style = style, color = c.acc,
         modifier = modifier.focusRing(shape).clip(shape).clickable(role = Role.Button, onClick = onClick).padding(vertical = 2.dp),
@@ -677,4 +894,8 @@ fun WithContentColor(color: Color, content: @Composable () -> Unit) =
 
 /** Minimum height of a list row: larger touch targets in controller mode. */
 @Composable
-fun rowMinHeight(): Dp = if (Xd.controller) 54.dp else 44.dp
+fun rowMinHeight(): Dp = when {
+    XdSkin.x360 -> if (Xd.controller) 40.dp else 36.dp
+    Xd.controller -> 54.dp
+    else -> 44.dp
+}

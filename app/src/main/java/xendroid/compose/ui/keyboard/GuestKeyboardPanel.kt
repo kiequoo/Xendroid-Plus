@@ -50,6 +50,7 @@ import xendroid.compose.ui.design.XdIcons
 import xendroid.compose.ui.design.XdText
 import xendroid.compose.ui.design.verticalScrollFade
 import xendroid.compose.ui.panel.GuestPanelFrame
+import xendroid.compose.ui.design.xdRound
 
 /**
  * Answers a guest text-entry prompt (XamShowKeyboardUI), lote 7: which game asks, its request,
@@ -102,7 +103,7 @@ fun GuestKeyboardPanel(
 private fun Field(grid: KeyboardGrid, onGridChange: (KeyboardGrid) -> Unit, onAccept: (String) -> Unit, focus: FocusRequester, editable: Boolean,
     compact: Boolean) {
     val c = Xd.colors
-    val shape = RoundedCornerShape(12.dp)
+    val shape = xdRound(12.dp)
     Row(
         Modifier.fillMaxWidth().heightIn(min = if (compact) 40.dp else 46.dp).clip(shape).background(c.s2).border(1.5.dp, c.acc.copy(alpha = 0.7f), shape)
             .padding(horizontal = 14.dp, vertical = if (compact) 8.dp else 10.dp),
@@ -171,7 +172,7 @@ private fun KeyGrid(grid: KeyboardGrid, onGridChange: (KeyboardGrid) -> Unit, on
                         val highlighted = c.controller && r == grid.row && col == grid.col
                         val command = key is GridKey.Command
                         val on = (key == GridKey.Command.SHIFT && grid.shift != KeyboardGrid.Shift.OFF) || (key == GridKey.Command.PAGE && grid.symbols)
-                        val shape = RoundedCornerShape(9.dp)
+                        val shape = xdRound(9.dp)
                         val weight = when (key) {
                             GridKey.Command.SPACE -> 2f
                             GridKey.Command.DONE, GridKey.Command.CANCEL -> 1.4f

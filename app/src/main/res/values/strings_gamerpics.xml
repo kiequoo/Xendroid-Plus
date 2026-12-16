@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Choosing a profile's picture from the gamerpic archive (xboxgamer.pics) -->
+    <string name="gp_browse">Browse gamerpics online</string>
+    <string name="gp_label">Gamerpic</string>
+    <string name="gp_title">Gamerpics online</string>
+    <string name="gp_subtitle">From the xboxgamer.pics archive</string>
+    <string name="gp_tab_popular">Most popular</string>
+    <string name="gp_tab_games">By game</string>
+    <string name="gp_search">Search games</string>
+    <string name="gp_loading_titles">Loading the list of games: %1$d of %2$d</string>
+    <string name="gp_back_to_games">All games</string>
+    <string name="gp_failed">Could not get that picture. Check the connection and try again.</string>
+    <string name="gp_list_failed">Could not reach the archive. Check the connection and try again.</string>
+    <string name="gp_retry">Try again</string>
+    <string name="gp_empty_search">No games match that search.</string>
+    <string name="gp_note">Pictures are loaded from the archive when you ask for them; none ship with the app. They belong to Microsoft and the game publishers.</string>
+    <plurals name="gp_count">
+        <item quantity="one">%1$d gamerpic</item>
+        <item quantity="other">%1$d gamerpics</item>
+    </plurals>
+</resources>

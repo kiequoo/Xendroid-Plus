@@ -167,6 +167,47 @@ inline uint32_t ComputeAAudioHighDrainDepth(uint32_t base_high_drain_depth,
   return std::max(base_high_drain_depth, target_headroom);
 }
 
+struct AAudioBacklogDrainState {
+  uint32_t consecutive_high_frames = 0;
+};
+
+struct AAudioBacklogDrainDecision {
+  uint32_t drop_blocks = 0;
+  uint32_t kept_blocks = 0;
+};
+
+// Tracks consecutive audio callbacks whose ring fill exceeds
+// high_drain_depth + 2. Once that excess persists continuously for at least
+// ~1 second (window_frames = sample_rate), drops the excess blocks down to
+// kept_blocks (clamped between min_kept_blocks and high_drain_depth) so
+// accumulated post-stall or startup backlog cannot add permanent latency.
+inline AAudioBacklogDrainDecision StepAAudioPersistentBacklogDrain(
+    AAudioBacklogDrainState& state, uint32_t depth_now,
+    uint32_t high_drain_depth, uint32_t target_queue_depth,
+    uint32_t min_kept_blocks, uint32_t callback_frames,
+    uint32_t window_frames) {
+  AAudioBacklogDrainDecision out;
+  const uint32_t threshold_blocks = high_drain_depth + 2;
+  if (depth_now <= threshold_blocks || callback_frames == 0 ||
+      window_frames == 0) {
+    state.consecutive_high_frames = 0;
+    return out;
+  }
+  state.consecutive_high_frames += callback_frames;
+  if (state.consecutive_high_frames < window_frames) {
+    return out;
+  }
+  const uint32_t kept = std::clamp(
+      std::max(min_kept_blocks, target_queue_depth), min_kept_blocks,
+      std::max(min_kept_blocks, high_drain_depth));
+  if (depth_now > kept) {
+    out.drop_blocks = depth_now - kept;
+    out.kept_blocks = kept;
+  }
+  state.consecutive_high_frames = 0;
+  return out;
+}
+
 inline bool ShouldRunEmergencySecondAudioTopup(bool reports_queued_frame_count,
                                               size_t depth_after_first,
                                               size_t target_blocks,

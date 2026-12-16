@@ -170,7 +170,8 @@ class SettingsProfilesTest {
     @Test fun theAppShipsNoProfileWithoutATest() {
         val shipped = File("src/main/assets/${SettingsProfileStore.ASSET}").readText()
         val parsed = SettingsProfiles.parse(shipped, ProfileSource.BUNDLED, "XenDroid")
-        assertTrue(parsed.skipped.isEmpty())
+        assertEquals("skipped: ${parsed.skipped}", emptyList<String>(), parsed.skipped)
+        assertTrue("expected >= 46 bundled profiles, got ${parsed.profiles.size}", parsed.profiles.size >= 46)
         parsed.profiles.forEach { assertTrue(it.profile.evidence.isNotEmpty()) }
     }
 }

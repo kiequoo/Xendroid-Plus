@@ -91,15 +91,16 @@ fun GameFoldersScreen(
         onBack = onBack,
         headIcon = XdIcons.folder,
         actions = { XdButton(stringResource(R.string.folders_add), onAdd, kind = XdButtonKind.PRIMARY, size = XdButtonSize.SM, icon = XdIcons.plus) },
+        // The count and "look again": on the white left side in the Xbox 360 Experience.
+        side = {
+            Text(stringResource(R.string.xd_fd_summary, gamesText(games.size), pluralStringResource(R.plurals.xd_fd_folders, folders.size, folders.size))
+                .replaceFirstChar { it.uppercase() }, style = XdText.bodySm, color = Xd.colors.fg2)
+            XdButton(stringResource(if (scanning) R.string.xd_fd_scanning else R.string.xd_cm_look_again), onRescan,
+                kind = XdButtonKind.GHOST, size = XdButtonSize.SM, icon = XdIcons.refresh, enabled = !scanning)
+        },
     ) {
+        val c = Xd.colors
         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                val total = games.size
-                Text(stringResource(R.string.xd_fd_summary, gamesText(total), pluralStringResource(R.plurals.xd_fd_folders, folders.size, folders.size))
-                    .replaceFirstChar { it.uppercase() }, style = XdText.note, color = c.fg3, modifier = Modifier.weight(1f))
-                XdButton(stringResource(if (scanning) R.string.xd_fd_scanning else R.string.xd_cm_look_again), onRescan,
-                    kind = XdButtonKind.GHOST, size = XdButtonSize.SM, icon = XdIcons.refresh, enabled = !scanning)
-            }
             if (folders.isEmpty()) XdEmpty(stringResource(R.string.folders_none)) {
                 XdButton(stringResource(R.string.folders_add), onAdd, kind = XdButtonKind.PRIMARY, size = XdButtonSize.SM, icon = XdIcons.plus)
             }
@@ -195,6 +196,7 @@ fun ManagedGameFoldersScreen(viewModel: GameLibraryViewModel, onBack: () -> Unit
     val storageRoots = rememberStorageRoots()
     var adding by rememberSaveable { mutableStateOf(false) }
     var changing by rememberSaveable { mutableStateOf<String?>(null) }
+    val runWithStorageAccess = rememberStorageAccessRunner()
 
     LaunchedEffect(Unit) { viewModel.loadFolders() }
 
@@ -230,8 +232,7 @@ fun ManagedGameFoldersScreen(viewModel: GameLibraryViewModel, onBack: () -> Unit
     }
 
     val createStandard: (() -> Unit)? = if (!AllFilesAccess.isSupported) null else ({
-        if (!AllFilesAccess.isGranted()) AllFilesAccess.requestAccess(context)
-        else {
+        runWithStorageAccess {
             val gamesName = context.getString(R.string.xd_fd_std_games)
             val made = StandardFolders.create(Environment.getExternalStorageDirectory(), gamesName)
             if (made == null) toast.show(context.getString(R.string.xd_fd_std_failed))
@@ -250,12 +251,10 @@ fun ManagedGameFoldersScreen(viewModel: GameLibraryViewModel, onBack: () -> Unit
         games = (state as? LibraryUiState.Loaded)?.games.orEmpty(),
         scanning = scanProgress != null || isRefreshing,
         onAdd = {
-            if (AllFilesAccess.isGranted()) adding = true
-            else AllFilesAccess.requestAccess(context)
+            runWithStorageAccess { adding = true }
         },
         onChange = { folder ->
-            if (AllFilesAccess.isGranted()) changing = folder
-            else AllFilesAccess.requestAccess(context)
+            runWithStorageAccess { changing = folder }
         },
         onCreateStandard = createStandard,
         standardGames = remember {

@@ -16,6 +16,14 @@ namespace xe {
 // signal handler: the first call also finds the core's own code range.
 void SetCrashRecordPath(const char* path);
 
+// Optional mirror path (<storage_root>/logs/last-native-crash.txt) overwritten
+// best-effort when an unhandled native fault fires, even if the primary .fatal
+// file is inaccessible from outside app-private storage.
+void SetCrashMirrorPath(const char* path);
+
+// True if either the primary record path or the mirror path is active.
+bool HasCrashOutputPath();
+
 // The fault handler's call (ExceptionHandler::SetUnhandledFaultHook).
 void RecordNativeCrash(int signal_number, int code, uintptr_t fault_address, uintptr_t pc);
 

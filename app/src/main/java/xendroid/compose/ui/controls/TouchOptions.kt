@@ -31,6 +31,7 @@ import xendroid.compose.ui.design.XdSegmented
 import xendroid.compose.ui.design.XdStepper
 import xendroid.compose.ui.design.XdSwitch
 import xendroid.compose.ui.design.XdText
+import xendroid.compose.ui.design.xdRound
 
 internal fun percent(value: Float): String = NumberFormat.getPercentInstance().format(value.toDouble())
 
@@ -43,7 +44,7 @@ internal fun OptionRow(title: String, desc: String?, modifier: Modifier = Modifi
     val c = Xd.colors
     BoxWithConstraints(modifier.fillMaxWidth()) {
         val below = stack && maxWidth < 560.dp
-        val shape = RoundedCornerShape(12.dp)
+        val shape = xdRound(12.dp)
         val text: @Composable (Modifier) -> Unit = { m ->
             Column(m) {
                 Text(title, style = XdText.label, color = c.fg)

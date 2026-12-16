@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<network-security-config>
+    <!--
+        Allow user-configured LAN/community HTTP servers (e.g. local Xenia-WebServices
+        instances, local signaling, or XboxUnity http cover redirects). All built-in app
+        defaults remain strictly HTTPS.
+    -->
+    <base-config cleartextTrafficPermitted="true" />
+</network-security-config>

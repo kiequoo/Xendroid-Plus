@@ -13,16 +13,18 @@
 #include <map>
 #include <memory>
 #include <mutex>
+#include <random>
+#include <set>
 #include <string>
 #include <unordered_map>
 #include <vector>
 
-#include "xenia/kernel/xam/user_property.h"
 #include "xenia/base/cvar.h"
+#include "xenia/kernel/xam/user_property.h"
 #include "xenia/kernel/xam/user_signin_util.h"
 #include "xenia/kernel/xam/xam.h"
-
-DECLARE_bool(live_signin);
+#include "xenia/kernel/xnet.h"
+#include "xenia/kernel/xsession.h"
 #include "xenia/kernel/xam/xdbf/gpd_info_profile.h"
 #include "xenia/kernel/xam/xdbf/gpd_info_title.h"
 #include "xenia/kernel/xam/xdbf/xdbf_io.h"
@@ -97,46 +99,50 @@ inline const std::map<XTileType, std::string> kTileFileNames = {
 static constexpr std::pair<uint16_t, uint16_t> kProfileIconSize = {64, 64};
 static constexpr std::pair<uint16_t, uint16_t> kProfileIconSizeSmall = {32, 32};
 
-enum class SignInState : uint32_t {
+enum class X_USER_SIGNIN_STATE : uint32_t {
   NotSignedIn,
   SignedInLocally,  // Offline
   SignedInToLive,   // Online
 };
+using SignInState = X_USER_SIGNIN_STATE;
 
 class UserProfile {
  public:
   UserProfile(const uint64_t xuid, const X_XAMACCOUNTINFO* account_info);
 
+  void LoadFriends();
+
+  static bool EffectiveLiveSignin();
+
+  bool IsSignedInToLive() const;
+
   uint64_t xuid() const { return xuid_; }
   uint64_t GetOnlineXUID() const {
-    return ResolveAccountOnlineXuid(xuid_, account_info_, cvars::live_signin);
+    return ResolveAccountOnlineXuid(xuid_, account_info_, EffectiveLiveSignin());
   }
   // Titles know a user signed in to Live by the online XUID.
   uint64_t GetLogonXUID() const {
-    return ResolveAccountLogonXuid(xuid_, account_info_, cvars::live_signin);
+    return IsSignedInToLive() ? GetOnlineXUID() : xuid();
   }
 
   std::string name() const { return account_info_.GetGamertagString(); }
-  // With no Live service to sign in to, a Live-enabled profile counts as
-  // signed in to Live.
-  uint32_t signin_state() const {
-    return ResolveAccountSigninState(account_info_, cvars::live_signin);
-  }
+  X_USER_SIGNIN_STATE signin_state() const;
 
   uint32_t GetReservedFlags() const {
-    return ResolveAccountReservedFlags(account_info_, cvars::live_signin);
+    return ResolveAccountReservedFlags(account_info_, EffectiveLiveSignin());
   }
   uint32_t GetCachedFlags() const {
-    return ResolveAccountCachedFlags(account_info_, cvars::live_signin);
+    return ResolveAccountCachedFlags(account_info_, EffectiveLiveSignin());
   }
   uint32_t GetUserFlags() const {
-    return ResolveAccountUserFlags(account_info_, cvars::live_signin);
+    return ResolveAccountUserFlags(account_info_, EffectiveLiveSignin());
   }
   uint32_t GetCountry() const {
     return static_cast<uint32_t>(account_info_.GetCountry());
   }
   uint32_t GetSubscriptionTier() const {
-    return ResolveAccountSubscriptionTier(account_info_, cvars::live_signin);
+    return ResolveAccountSubscriptionTier(account_info_,
+                                          EffectiveLiveSignin());
   }
   uint32_t GetLanguage() const {
     return static_cast<uint32_t>(account_info_.GetLanguage());
@@ -146,7 +152,7 @@ class UserProfile {
     return account_info_.IsParentalControlled();
   }
   bool IsLiveEnabled() const {
-    return ResolveAccountLiveEnabled(account_info_, cvars::live_signin);
+    return ResolveAccountLiveEnabled(account_info_, EffectiveLiveSignin());
   }
 
   void ClearProfileIcon(XTileType icon_type) {
@@ -229,17 +235,82 @@ class UserProfile {
   friend class UserTracker;
   friend class GpdAchievementBackend;
   friend class ProfileManager;
+  friend class FriendsManager;
+  friend class PresenceManager;
+  friend class MuteListManager;
+
+  void SetSelfInvite(X_INVITE_INFO invite_info);
+  X_INVITE_INFO GetSelfInvite() { return self_invite; };
+
+  std::u16string GetPresenceString() const;
+
+  std::optional<object_ref<XSession>> FindValidInviteSession();
+
+  void AddOwnedSession(object_ref<XSession> owned_session) {
+    const auto& session_obj_ref =
+        std::find_if(owned_sessions_.cbegin(), owned_sessions_.cend(),
+                     [owned_session](object_ref<XSession> object) {
+                       return object->handle() == owned_session->handle();
+                     });
+
+    if (session_obj_ref != owned_sessions_.cend()) {
+      return;
+    }
+
+    owned_session->RetainHandle();
+    owned_sessions_.push_back(owned_session);
+  };
+
+  void RemoveOwnedSession(object_ref<XSession> owned_session) {
+    const bool erased = std::erase_if(
+        owned_sessions_, [owned_session](object_ref<XSession> object) {
+          return object->handle() == owned_session->handle();
+        });
+
+    if (erased) {
+      owned_session->ReleaseHandle();
+    }
+  };
+
+  std::vector<object_ref<XSession>> GetOwnedSessions() {
+    return owned_sessions_;
+  };
+
+  xe::threading::PeriodicCallback* GetPeriodicMaintenanceTask() const {
+    return periodic_maintenance_task_.get();
+  };
+
+  void SetPeriodicMaintenanceTask(
+      std::unique_ptr<xe::threading::PeriodicCallback> task) {
+    periodic_maintenance_task_ = std::move(task);
+  };
 
  private:
   uint64_t xuid_;
   X_XAMACCOUNTINFO account_info_;
 
+  X_INVITE_INFO self_invite = {};
+  std::vector<object_ref<XSession>> owned_sessions_;
+  std::unique_ptr<xe::threading::PeriodicCallback> periodic_maintenance_task_;
+
   GpdInfoProfile dashboard_gpd_;
   std::map<uint32_t, GpdInfoTitle> games_gpd_;
+  std::set<uint32_t> default_contexts_;
   std::vector<Property> properties_;  // Includes contexts!
   std::mutex prop_mutex;              // 5841089C
 
+  std::vector<X_ONLINE_FRIEND> friends_;
+  std::mutex friends_mutex_;
+  std::set<uint64_t> dummy_friend_xuids_;
+
+  std::map<uint64_t, X_ONLINE_PRESENCE> subscriptions_;
+  std::mutex subscriptions_mutex_;
+
+  std::set<uint64_t> mute_list_;  // XONLINE_MUTELIST_INTERNAL
+  std::mutex mute_list_mutex_;
+
   std::map<XTileType, std::vector<uint8_t>> profile_images_;
+  std::u16string online_presence_desc_ = u"";
 
   GpdInfo* GetGpd(const uint32_t title_id);
   const GpdInfo* GetGpd(const uint32_t title_id) const;
@@ -250,6 +321,7 @@ class UserProfile {
                         std::span<const uint8_t> icon_data);
   std::vector<uint8_t> LoadGpd(const uint32_t title_id);
   bool WriteGpd(const uint32_t title_id);
+  bool RemoveGpd(const uint32_t title_id);
 };
 
 }  // namespace xam

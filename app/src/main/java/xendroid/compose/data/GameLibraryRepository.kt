@@ -149,8 +149,15 @@ class GameLibraryRepository(
             GameFormat.STFS -> metadata.readContentHeader(game.launchUri)?.titleId
             GameFormat.ISO, GameFormat.XEX_FOLDER, GameFormat.ZAR ->
                 metadata.readTitleIdPath(game.launchUri, game.format)
+                    ?: if (game.format == GameFormat.ISO) packageHeaderOf(game.launchUri)?.titleId else null
         }
     }
+
+    /** The header of a content package that is a full game (an Xbox Live Arcade game, say), for a
+     *  file the disc reader found no Title ID in: a package renamed to ".iso" is still a package. */
+    private fun packageHeaderOf(path: String): GameMetadataSource.ContentMeta? =
+        metadata.readContentHeader(path)
+            ?.takeIf { it.titleId != null && ContentPaths.isLaunchableGameType(it.contentType) }
 
     private fun signatureOf(file: File): GameMetadataCache.Signature =
         GameMetadataCache.Signature(sizeBytes = file.length(), lastModified = file.lastModified())
@@ -187,12 +194,17 @@ class GameLibraryRepository(
         launchUri: String,
         signature: GameMetadataCache.Signature,
         format: GameFormat,
+        retryUnidentified: Boolean = false,
         extract: () -> Extracted,
     ): Game {
-        metadataCacheHit(launchUri, signature)?.let {
-            return Game(launchUri, it.name, format, it.iconCacheName, it.titleId, it.mediaId,
-                        it.discNumber, it.discCount)
-        }
+        // With [retryUnidentified], a file cached without a Title ID is read again: it may have
+        // been cached before the scan learned to read it (a package renamed to .iso).
+        metadataCacheHit(launchUri, signature)
+            ?.takeUnless { retryUnidentified && it.titleId.isNullOrBlank() }
+            ?.let {
+                return Game(launchUri, it.name, format, it.iconCacheName, it.titleId, it.mediaId,
+                            it.discNumber, it.discCount)
+            }
         reading(launchUri)
         val e = extract()
         metadataCache.put(launchUri, e.name, e.iconCacheName, signature, e.titleId, e.mediaId,
@@ -280,12 +292,16 @@ class GameLibraryRepository(
             GameFormat.ISO, GameFormat.ZAR -> {
                 val fmt = GameFormat.fromFileName(name)!!
                 val path = child.absolutePath
-                cachedOrExtract(path, signatureOf(child), fmt) {
+                cachedOrExtract(path, signatureOf(child), fmt, retryUnidentified = fmt == GameFormat.ISO) {
                     val meta = metadata.readXexMetaPath(path, fmt)
+                    // No Title ID in the disc image: an Xbox Live Arcade (or other) package renamed
+                    // to .iso keeps its Title ID, name and icon in the package header.
+                    val pkg = if (fmt == GameFormat.ISO && meta?.titleId == null) packageHeaderOf(path) else null
                     val displayName = meta?.name?.takeIf { it.isNotEmpty() }
+                        ?: pkg?.displayName?.takeIf { it.isNotBlank() }
                         ?: fmt.displayNameFor(name)
-                    val iconName = meta?.iconPng?.let { iconCache.write(path, it) }
-                    Extracted(displayName, iconName, meta?.titleId, meta?.mediaId,
+                    val iconName = (meta?.iconPng ?: pkg?.iconPng)?.let { iconCache.write(path, it) }
+                    Extracted(displayName, iconName, meta?.titleId ?: pkg?.titleId, meta?.mediaId,
                           meta?.discNumber ?: 0, meta?.discCount ?: 0)
                 }
             }

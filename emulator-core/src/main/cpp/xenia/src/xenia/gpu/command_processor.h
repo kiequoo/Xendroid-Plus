@@ -972,6 +972,13 @@ class CommandProcessor {
   bool IsZPDReportCurrent(const ZPDReport& report) const;
   PendingZPDSlot GetPendingZPDSlot(uint32_t slot_base,
                                    uint32_t end_record) const;
+  // Adds or erases a logical report and keeps zpd_slot_report_handles_ in
+  // step. Every insert into and erase from logical_zpd_reports_ goes through
+  // these.
+  ZPDReport& InsertZPDReport(ReportHandle report_handle, uint32_t slot_base);
+  void EraseZPDReport(ReportHandle report_handle);
+  void EraseZPDReport(
+      std::unordered_map<ReportHandle, ZPDReport>::iterator report_it);
 
   void ResetZPDState() {
     zpd_active_segment_ = {};
@@ -980,6 +987,7 @@ class CommandProcessor {
     zpd_slot_values_.clear();
     zpd_slot_counts_.clear();
     logical_zpd_reports_.clear();
+    zpd_slot_report_handles_.clear();
     fast_zpd_report_cached_values_.clear();
     fake_zpd_sample_count_ = 0;
     querybatch_zpd_sample_count_ = UINT32_MAX;
@@ -1033,6 +1041,13 @@ class CommandProcessor {
   std::unordered_map<uint32_t, uint32_t> zpd_slot_values_;
   std::unordered_map<uint32_t, ZPDQueryCounts> zpd_slot_counts_;
   std::unordered_map<ReportHandle, ZPDReport> logical_zpd_reports_;
+  // Handles of the logical reports of each slot, so GetPendingZPDSlot reads
+  // only the reports of the slot it is asked about instead of every report in
+  // flight. A report's slot_base never changes after it is inserted. Emptied
+  // slots keep their entry: titles reuse a fixed set of report addresses, and
+  // dropping the node would allocate again on the next BEGIN of that slot.
+  std::unordered_map<uint32_t, std::vector<ReportHandle>>
+      zpd_slot_report_handles_;
   ActiveZPDSegment zpd_active_segment_{};
 
   std::array<VIZQuery, kVIZQueryCount> viz_queries_{};

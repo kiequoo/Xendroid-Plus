@@ -169,10 +169,11 @@ fun UpdateScreen(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val c = Xd.colors
     LaunchedEffect(Unit) { if (feed && checkOnOpen && state.result == null) state.check(context, scope) }
     XdSingleScreen(title = stringResource(R.string.upd_title), subtitle = "build ${BuildConfig.VERSION_CODE} · ${BuildConfig.BUILD_BASE_COMMIT.take(8)}",
         onBack = onBack, headIcon = XdIcons.download) {
+        // Read here, inside the panel: outside it these are the backdrop's white words.
+        val c = Xd.colors
         BoxWithConstraints {
             XdTwoColumns(maxWidth > 760.dp, left = {
                 XdCard(Modifier.fillMaxWidth()) {

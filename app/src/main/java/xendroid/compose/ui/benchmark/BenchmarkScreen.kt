@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
@@ -65,6 +66,8 @@ import xendroid.compose.ui.design.XdSheet
 import xendroid.compose.ui.design.XdSingleScreen
 import xendroid.compose.ui.design.XdText
 import xendroid.compose.ui.design.XdTwoColumns
+import xendroid.compose.ui.design.xdRound
+import xendroid.compose.ui.design.xdRoundCorners
 
 /** A finished run with what a comparison needs. */
 data class BenchCandidate(val run: SessionRun, val bench: BenchRun)
@@ -122,12 +125,23 @@ fun BenchmarkScreen(
         links.gameName(id) ?: loaded?.get(id)?.firstOrNull()?.let { MissingTitles.nameFromPath(it.run.gamePath, id) } ?: id
     }
 
+    // The games with runs to compare, as the white left side in the Xbox 360 Experience.
+    val gameChips: (@Composable ColumnScope.() -> Unit)? =
+        if (loaded != null && games.isNotEmpty() && current != null) ({
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                games.forEach { (id, runs) ->
+                    XdChip(nameOf(id), id == current, { if (id != current) { title = id; labels.clear() } }, count = runs.size)
+                }
+            }
+        }) else null
+
     XdSingleScreen(
         title = stringResource(R.string.lib_menu_compare_runs),
         subtitle = stringResource(R.string.xd_bm_sub),
         onBack = onBack,
         headIcon = XdIcons.ab,
         actions = { XdButton(stringResource(R.string.xd_bm_how), { how = true }, kind = XdButtonKind.GHOST, size = XdButtonSize.SM, icon = XdIcons.info) },
+        side = gameChips,
     ) {
         when {
             loaded == null -> XdEmpty(stringResource(R.string.xd_cm_loading))
@@ -138,11 +152,6 @@ fun BenchmarkScreen(
                 XdNote(stringResource(R.string.xd_bm_none_lead), modifier = Modifier.padding(horizontal = 10.dp))
             }
             else -> Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    games.forEach { (id, runs) ->
-                        XdChip(nameOf(id), id == current, { if (id != current) { title = id; labels.clear() } }, count = runs.size)
-                    }
-                }
                 val runs = loaded[current].orEmpty().sortedBy { it.run.startedAt }
                 val chosen = runs.mapNotNull { c -> labels[c.run.runId]?.let { c.bench.copy(label = it) } }
                 val result = Benchmark.compare(chosen)
@@ -207,7 +216,7 @@ private fun RunRow(number: Int, candidate: BenchCandidate, label: Char?, onLabel
     ).joinToString(" · ")
     val whenText = whenText(candidate.run.startedAt)
     Row(
-        Modifier.fillMaxWidth().then(if (c.controller) Modifier.padding(bottom = 6.dp).clip(RoundedCornerShape(12.dp)).background(c.s1) else Modifier)
+        Modifier.fillMaxWidth().then(if (c.controller) Modifier.padding(bottom = 6.dp).clip(xdRound(12.dp)).background(c.s1) else Modifier)
             .padding(horizontal = if (c.controller) 12.dp else 2.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
@@ -253,7 +262,7 @@ private fun ResultCard(result: Benchmark.Result, runs: List<BenchCandidate>, lab
             }
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 listOf('A' to result.a, 'B' to result.b).forEach { (name, side) ->
-                    Column(Modifier.weight(1f).clip(RoundedCornerShape(12.dp)).background(c.s2).padding(horizontal = 12.dp, vertical = 10.dp)) {
+                    Column(Modifier.weight(1f).clip(xdRound(12.dp)).background(c.s2).padding(horizontal = 12.dp, vertical = 10.dp)) {
                         Text("%.1f FPS".format(side.medianFps), style = XdText.kpi.copy(fontSize = 20.sp), color = sideColor(name) ?: c.fg)
                         Text(pluralStringResource(R.plurals.bm_side, side.runs, name.toString(), side.runs, side.medianFps, side.lowFps) +
                             (side.frameTimeP99Ms?.let { p -> ", " + stringResource(R.string.bm_side_p99, p) } ?: ""),
@@ -277,14 +286,14 @@ private fun ResultCard(result: Benchmark.Result, runs: List<BenchCandidate>, lab
 private fun Bars(marked: List<BenchCandidate>, labels: SnapshotStateMap<String, Char>) {
     val c = Xd.colors
     val top = (marked.maxOfOrNull { it.bench.medianFps } ?: 1).coerceAtLeast(1) + 4
-    Row(Modifier.fillMaxWidth().height(132.dp).clip(RoundedCornerShape(12.dp)).background(c.s2).padding(horizontal = 12.dp, vertical = 10.dp),
+    Row(Modifier.fillMaxWidth().height(132.dp).clip(xdRound(12.dp)).background(c.s2).padding(horizontal = 12.dp, vertical = 10.dp),
         horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally), verticalAlignment = Alignment.Bottom) {
         marked.forEach { run ->
             val label = labels[run.run.runId]
             Column(Modifier.width(38.dp).fillMaxHeight(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Bottom) {
                 Text("${run.bench.medianFps}", style = XdText.monoNum, color = c.fg)
                 Box(Modifier.padding(vertical = 4.dp).width(26.dp).fillMaxHeight(run.bench.medianFps.toFloat() / top * 0.78f)
-                    .clip(RoundedCornerShape(topStart = 6.dp, topEnd = 6.dp)).background(sideColor(label) ?: c.s4))
+                    .clip(xdRoundCorners(topStart = 6.dp, topEnd = 6.dp)).background(sideColor(label) ?: c.s4))
                 Text(label?.toString() ?: "", style = XdText.small, color = c.fg3, textAlign = TextAlign.Center)
             }
         }
@@ -294,7 +303,7 @@ private fun Bars(marked: List<BenchCandidate>, labels: SnapshotStateMap<String, 
 @Composable
 private fun Legend(text: String, color: Color) {
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        Box(Modifier.size(10.dp).clip(RoundedCornerShape(3.dp)).background(color))
+        Box(Modifier.size(10.dp).clip(xdRound(3.dp)).background(color))
         Text(text, style = XdText.small, color = Xd.colors.fg2)
     }
 }
@@ -311,10 +320,10 @@ private fun HowSheet(onDismiss: () -> Unit) {
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             steps.forEachIndexed { i, step ->
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Box(Modifier.size(22.dp).clip(CircleShape).background(c.s3), contentAlignment = Alignment.Center) {
-                        Text("${i + 1}", style = XdText.monoNum, color = c.fg2)
+                    Box(Modifier.size(22.dp).clip(CircleShape).background(Xd.colors.s3), contentAlignment = Alignment.Center) {
+                        Text("${i + 1}", style = XdText.monoNum, color = Xd.colors.fg2)
                     }
-                    Text(step, style = XdText.bodySm, color = c.fg2, modifier = Modifier.weight(1f).padding(top = 1.dp))
+                    Text(step, style = XdText.bodySm, color = Xd.colors.fg2, modifier = Modifier.weight(1f).padding(top = 1.dp))
                 }
             }
         }

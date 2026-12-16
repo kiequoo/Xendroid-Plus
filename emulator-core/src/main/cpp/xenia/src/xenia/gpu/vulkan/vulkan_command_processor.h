@@ -1176,6 +1176,7 @@ inline PrepareForWaitFlushAction EvaluatePrepareForWaitFlush(
 #include "xenia/gpu/gpu_flags.h"
 #include "xenia/gpu/gpu_spirv_wave7_helpers.h"
 #include "xenia/gpu/registers.h"
+#include "xenia/gpu/smart_frame_pacer.h"
 #include "xenia/gpu/spirv_shader_translator.h"
 #include "xenia/gpu/vulkan/deferred_command_buffer.h"
 #include "xenia/gpu/vulkan/thermal_vrs_controller.h"
@@ -3307,6 +3308,8 @@ class VulkanCommandProcessor final : public CommandProcessor {
   // Debug marker support for RenderDoc/debug tools.
   bool debug_markers_enabled_ = false;
   void UpdateDebugMarkersEnabled();
+
+  SmartFramePacer smart_30fps_pacer_;
   // Successful guest output refreshes, for vulkan_guest_output_probe (B17,
   // dfdx047/Xenolith 25e19f1fb / DEGROUCHO/xendroid-mali 46ea903).
   uint32_t guest_output_probe_frames_ = 0;

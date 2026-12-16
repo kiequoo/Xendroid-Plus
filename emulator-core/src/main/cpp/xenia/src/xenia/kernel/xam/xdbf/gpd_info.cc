@@ -57,6 +57,17 @@ void GpdInfo::AddImage(uint32_t id, std::span<const uint8_t> image_data) {
   UpsertEntry(&new_entry);
 }
 
+std::vector<uint32_t> GpdInfo::GetSettingIds() const {
+  std::vector<uint32_t> ids;
+  for (const auto& entry : entries_) {
+    if (!IsSyncEntry(&entry) &&
+        IsEntryOfSection(&entry, GpdSection::kSetting)) {
+      ids.push_back(static_cast<uint32_t>(entry.info.id));
+    }
+  }
+  return ids;
+}
+
 Entry* GpdInfo::GetSettingEntry(uint32_t id) {
   Entry* entry = GetEntry(static_cast<uint16_t>(GpdSection::kSetting), id);
 

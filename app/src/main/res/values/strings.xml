@@ -156,7 +156,7 @@
     <string name="lib_set_folder">Set game folder</string>
     <string name="lib_grant_access">Grant All Files Access</string>
     <string name="lib_no_folder">No game folder set</string>
-    <string name="lib_needs_android11">Setting a game folder requires Android 11 or newer.</string>
+    <string name="lib_needs_android11">Setting a game folder requires Android 10 or newer.</string>
     <string name="lib_access_lost">Folder access lost</string>
     <string name="lib_no_games">No games in this folder</string>
     <string name="lib_choose_another">Choose another</string>
@@ -311,10 +311,10 @@
     <string name="fr_check_arm64">64-bit ARM</string>
     <string name="fr_check_arm64_none">The emulator core is built for arm64-v8a only.</string>
     <string name="fr_check_android">API %1$s</string>
-    <string name="fr_check_android_old">API %1$s: choosing a game folder needs Android 11 or newer; games launched from a frontend still work.</string>
+    <string name="fr_check_android_old">API %1$s: All Files Access and removable volumes need Android 11 or newer; game folders use storage permission.</string>
     <string name="fr_check_folder">Game folder</string>
     <string name="fr_check_folder_set">Set; the library scans it.</string>
-    <string name="fr_check_folder_unsupported">Needs Android 11 or newer (All Files Access).</string>
+    <string name="fr_check_folder_unsupported">Needs Android 10 or newer (storage access).</string>
     <string name="fr_check_folder_unset">Not set yet: choose the folder that holds your games.</string>
     <string name="browse_storage">Storage</string>
     <string name="browse_up">Up</string>

@@ -35,6 +35,7 @@ import xendroid.compose.ui.design.XdSwitch
 import xendroid.compose.ui.design.XdText
 import xendroid.compose.ui.design.focusRing
 import xendroid.compose.ui.profile.ProfileAvatar
+import xendroid.compose.ui.design.xdRound
 
 /**
  * U11: which local profile signs in (P1) for this game: tap one and the game starts as it. Saves
@@ -50,15 +51,15 @@ fun PlayAsDialog(
     otherPlayers: Map<String, Int> = emptyMap(),
     gameName: String? = null,
 ) {
-    val c = Xd.colors
     var dontAsk by remember { mutableStateOf(false) }
     XdSheet(onDismiss = onDismiss, title = stringResource(R.string.playas_title), subtitle = gameName) {
+        val c = Xd.colors
         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
             profiles.forEach { profile ->
                 val chosen = profile.xuid.equals(preselected, ignoreCase = true)
                 val player = otherPlayers[profile.xuid.uppercase()]
                 val hasAvatar = remember(profile.xuid) { runCatching { ProfilePaths.tile64Path(profile.xuid).isFile }.getOrDefault(false) }
-                val shape = RoundedCornerShape(12.dp)
+                val shape = xdRound(12.dp)
                 Row(
                     Modifier.fillMaxWidth().focusRing(shape).clip(shape)
                         .clickable(role = Role.Button) { onPlay(profile.xuid, dontAsk) }

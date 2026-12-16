@@ -113,6 +113,38 @@ int main(int argc, char** argv) {
   {
     pcf::Store(main, a).Save(blob_a.data(), blob_a.size(), log);
     CHECK(pcf::Load(main, a, 1024).status == pcf::LoadStatus::kTooLarge);
+    pcf::Store capped_store(main, a, 1024);
+    CHECK(capped_store.max_bytes() == 1024);
+    CHECK(capped_store.LoadForCreate(log).empty());
+    CHECK(log.find("too large") != std::string::npos);
+  }
+
+  // SelectMaxBytes picks Turnip Android, generic Android, and desktop caps.
+  {
+    static_assert(pcf::SelectMaxBytes(true, true) == pcf::kTurnipAndroidMaxBytes);
+    static_assert(pcf::SelectMaxBytes(true, false) ==
+                  pcf::kAndroidDefaultMaxBytes);
+    static_assert(pcf::SelectMaxBytes(false, true) == pcf::kDefaultMaxBytes);
+    static_assert(pcf::SelectMaxBytes(false, false) == pcf::kDefaultMaxBytes);
+    CHECK(pcf::SelectMaxBytes(true, true) == (uint64_t(48) << 20));
+    CHECK(pcf::SelectMaxBytes(true, false) == (uint64_t(128) << 20));
+    CHECK(pcf::SelectMaxBytes(false, true) == (uint64_t(256) << 20));
+    CHECK(pcf::SelectMaxBytes(false, false) == (uint64_t(256) << 20));
+  }
+
+  // Store::Save rejects blobs larger than max_bytes_ BEFORE moving main_foreign_
+  // or touching the existing file on disk.
+  {
+    CHECK(pcf::Store(main, a).Save(blob_a.data(), blob_a.size(), log));
+    const auto before = ReadAll(main);
+    pcf::Store store_b(main, b, 1024);
+    CHECK(store_b.max_bytes() == 1024);
+    CHECK(store_b.LoadForCreate(log).empty());  // marks main_foreign_ = true
+    CHECK(blob_b.size() > 1024);
+    CHECK(!store_b.Save(blob_b.data(), blob_b.size(), log));
+    CHECK(log == "blob exceeds max_bytes limit; skipped");
+    CHECK(ReadAll(main) == before);
+    CHECK(!fs::exists(pcf::ArchivePath(main, a)));
   }
 
   // Switching drivers keeps each driver's cache: B archives A's file, A gets it back.

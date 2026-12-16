@@ -25,6 +25,11 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.clickable
+import androidx.compose.runtime.saveable.rememberSaveable
+import xendroid.compose.ui.design.XdSkin
+import xendroid.compose.ui.keymap.FittedPad
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -70,6 +75,7 @@ import xendroid.compose.gamepad.usesSystemRumbleFallback
 import xendroid.compose.settings.Setting
 import xendroid.compose.settings.SettingsSchema
 import xendroid.compose.settings.SettingsViewModel
+import xendroid.compose.gamepad.PadMotors
 import xendroid.compose.ui.controls.InputDevices
 import xendroid.compose.ui.controls.PadRumbleState
 import xendroid.compose.ui.controls.rememberPadRumble
@@ -89,12 +95,11 @@ import xendroid.compose.ui.design.XdNote
 import xendroid.compose.ui.design.XdSingleScreen
 import xendroid.compose.ui.design.XdStepper
 import xendroid.compose.ui.design.XdText
-import xendroid.compose.ui.keymap.ButtonState
-import xendroid.compose.ui.keymap.ControllerDrawing
 import xendroid.compose.ui.rumbleLabel
 import xendroid.compose.ui.settings.GlobalSettingsEditing
 import xendroid.compose.ui.settings.stepped
 import xendroid.compose.ui.settings.valueLabel
+import xendroid.compose.ui.design.xdRound
 
 /** How long B must be held to leave with a controller only. */
 private const val HOLD_TO_LEAVE_MS = 1000L
@@ -186,6 +191,15 @@ fun ControllerTestScreen(
     val editing = remember(global, values) { if (global != null && values != null) GlobalSettingsEditing(global, values) else null }
     val connected = devices.count { it.connected }
     val swap = LocalSwapConfirm.current
+    // In the Xbox 360 Experience the pad is drawn on the white left side and everything it reads
+    // on the grey right side, so the whole pad is seen without scrolling; elsewhere, one card.
+    val split = XdSkin.x360
+    var pickedId by rememberSaveable { mutableStateOf<Int?>(null) }
+    val shown = devices.firstOrNull { it.id == pickedId } ?: devices.firstOrNull { it.connected } ?: devices.firstOrNull()
+    val sideContent: @Composable ColumnScope.() -> Unit = {
+        if (split && shown != null) FittedPad { m -> TestPad(shown, m) }
+        else XdNote(stringResource(R.string.ct_intro), tone = NoteTone.INFO, icon = XdIcons.info)
+    }
     XdSingleScreen(
         title = stringResource(R.string.lib_menu_test_controllers),
         area = XdArea.CONTROLS,
@@ -204,12 +218,16 @@ fun ControllerTestScreen(
             }
         },
         hints = listOf(XdHint(if (swap) "A" else "B", stringResource(R.string.xd_ct_hold_b), onBack)),
+        side = sideContent,
+        sideWeight = 0.46f,
+        sideTile = false,
+        sideFits = true,
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            XdNote(stringResource(R.string.ct_intro), tone = NoteTone.INFO, icon = XdIcons.info)
             if (devices.isEmpty()) XdCard(Modifier.fillMaxWidth()) { Text(stringResource(R.string.ct_none), style = XdText.body, color = Xd.colors.fg) }
             val slots = ControllerTestModel.playerSlots(devices, ControllerUse.descriptors)
-            devices.forEach { device ->
+            if (split && devices.size > 1) DevicePicker(devices, shown?.id) { pickedId = it }
+            (if (split) listOfNotNull(shown) else devices).forEach { device ->
                 DeviceCard(
                     device = device,
                     slot = slots[device.id],
@@ -217,6 +235,12 @@ fun ControllerTestScreen(
                     rumble = rumble,
                     options = options,
                     editing = editing,
+                    withPad = !split,
+                    onBorrow = { pad ->
+                        // A pad the app could not tell is built in: the player says it rumbles through the device's motor.
+                        PadMotors.setBorrowed(context, pad.descriptor, true)
+                        InputDevice.getDevice(pad.id)?.let { model.connected(InputDevices.describe(context, it)); publish() }
+                    },
                     onOuterDeadzoneChange = { leftStick, next ->
                         scope.launch {
                             optionsStore.update {
@@ -227,6 +251,7 @@ fun ControllerTestScreen(
                     },
                 )
             }
+            if (split && shown != null) XdNote(stringResource(R.string.ct_intro), tone = NoteTone.INFO, icon = XdIcons.info)
             if (events.isNotEmpty()) XdCard(Modifier.fillMaxWidth(), title = stringResource(R.string.ct_connections), icon = XdIcons.timeline) {
                 events.take(10).forEach { Text(eventText(it), style = XdText.bodySm, color = Xd.colors.fg2) }
             }
@@ -255,12 +280,6 @@ private fun handle(event: InputEvent, model: ControllerTestModel, onBack: () -> 
     return true
 }
 
-/** The checklist name of each drawn button (the drawing's indices are the game's buttons). */
-private val CHECK_OF = mapOf(
-    0 to ControllerTestModel.DPAD_LEFT, 1 to ControllerTestModel.DPAD_UP, 2 to ControllerTestModel.DPAD_RIGHT, 3 to ControllerTestModel.DPAD_DOWN,
-    4 to "A", 5 to "B", 6 to "X", 7 to "Y", 8 to "Back", 9 to "Start", 10 to "LB", 11 to "RB", 12 to "L3", 13 to "R3", 14 to "LT", 15 to "RT",
-)
-
 /** The core's dead zone of one stick (0..0.3), with the host's own cut as its floor. */
 private fun deadZone(editing: GlobalSettingsEditing?, s: Setting?): Float =
     maxOf(APP_DEADZONE, s?.let { editing?.raw(it)?.toFloatOrNull() } ?: 0f)
@@ -279,7 +298,11 @@ private fun DeviceCard(
     options: ControlOptions,
     editing: GlobalSettingsEditing?,
     onOuterDeadzoneChange: (Boolean, Float) -> Unit,
+    withPad: Boolean = true,
+    onBorrow: (TestedDevice) -> Unit = {},
 ) {
+    val context = LocalContext.current
+    val hasHandheldMotor = remember { PadMotors.handheld(context) != null }
     val default = options.rumble
     val c = Xd.colors
     val left = SettingsSchema.byKey["HID|left_stick_deadzone_percentage"]
@@ -298,25 +321,10 @@ private fun DeviceCard(
                 tone = if (slot != null) BadgeTone.ACCENT else BadgeTone.WARN)
         }
         BoxWithConstraints {
-            val wide = maxWidth >= 640.dp
+            val wide = withPad && maxWidth >= 640.dp
             val drawing: @Composable () -> Unit = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    ControllerDrawing(
-                        label = { CHECK_OF.getValue(it) },
-                        binding = { CHECK_OF.getValue(it) },
-                        state = { index ->
-                            val name = CHECK_OF.getValue(index)
-                            when (name) {
-                                in device.pressed -> ButtonState.PRESSED
-                                in device.seen -> ButtonState.SEEN
-                                else -> ButtonState.USUAL
-                            }
-                        },
-                        onPick = null,
-                        stick = { index -> if (index == 12) Offset(device.axes.lx, device.axes.ly) else Offset(device.axes.rx, device.axes.ry) },
-                        trigger = { index -> if (index == 14) device.axes.lt else device.axes.rt },
-                        modifier = Modifier.widthIn(max = 480.dp),
-                    )
+                    if (withPad) TestPad(device, Modifier.widthIn(max = 320.dp))
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         ControllerTestModel.CHECKLIST.forEach { button -> CheckChip(button, button in device.pressed, button in device.seen) }
                     }
@@ -336,14 +344,14 @@ private fun DeviceCard(
                     Trigger("LT", device.axes.lt)
                     Trigger("RT", device.axes.rt)
                     if (editing != null && left != null && right != null) {
-                        Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(c.s2).padding(horizontal = 12.dp, vertical = 10.dp),
+                        Column(Modifier.fillMaxWidth().clip(xdRound(12.dp)).background(c.s2).padding(horizontal = 12.dp, vertical = 10.dp),
                             verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             Text(stringResource(R.string.xd_ct_dz_core), style = XdText.labelSm, color = c.fg)
                             DeadZoneRow(stringResource(R.string.xd_ct_left), left, editing)
                             DeadZoneRow(stringResource(R.string.xd_ct_right), right, editing)
                         }
                     }
-                    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(c.s2).padding(horizontal = 12.dp, vertical = 10.dp),
+                    Column(Modifier.fillMaxWidth().clip(xdRound(12.dp)).background(c.s2).padding(horizontal = 12.dp, vertical = 10.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text(stringResource(R.string.xd_ct_outer_dz), style = XdText.labelSm, color = c.fg)
                         OuterDeadZoneRow(stringResource(R.string.xd_ct_left), options.leftStickOuterDeadzone) {
@@ -383,13 +391,33 @@ private fun DeviceCard(
                                 enabled = effective != RumbleIntensity.OFF,
                             )
                         }
-                    } else XdNote(stringResource(R.string.ct_no_motor))
+                    } else Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        XdNote(stringResource(R.string.ct_no_motor))
+                        if (device.connected && hasHandheldMotor) XdButton(stringResource(R.string.x360_ct_handheld_motor), { onBorrow(device) },
+                            size = XdButtonSize.SM, icon = XdIcons.vibrate)
+                    }
                 }
             }
             if (wide) Row(horizontalArrangement = Arrangement.spacedBy(18.dp)) {
                 Box(Modifier.weight(1.1f)) { drawing() }
                 Box(Modifier.weight(1f)) { readings() }
             } else Column(verticalArrangement = Arrangement.spacedBy(14.dp)) { drawing(); readings() }
+        }
+    }
+}
+
+/** Which of the connected controllers the pad shows, when there are several. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun DevicePicker(devices: List<TestedDevice>, shownId: Int?, onPick: (Int) -> Unit) {
+    val c = Xd.colors
+    val shape = RoundedCornerShape(50)
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        devices.forEach { device ->
+            val on = device.id == shownId
+            Text(device.name, style = XdText.chip.copy(fontSize = 12.sp), color = if (on) c.onAcc else c.fg2, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.widthIn(max = 220.dp).height(30.dp).clip(shape).background(if (on) c.acc else c.s2)
+                    .clickable { onPick(device.id) }.padding(horizontal = 12.dp, vertical = 6.dp))
         }
     }
 }

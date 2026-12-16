@@ -29,7 +29,8 @@ namespace xe {
         // C01: a native crash nobody handled leaves its line in the same file
         // (xe_crash_record.h), unless a fatal error's message is already there.
         SetCrashRecordPath(path.c_str());
-        ExceptionHandler::SetUnhandledFaultHook(path.empty() ? nullptr : &RecordNativeCrash);
+        ExceptionHandler::SetUnhandledFaultHook(
+            HasCrashOutputPath() ? &RecordNativeCrash : nullptr);
         std::lock_guard<std::mutex> lock(fatal_report_mutex);
         fatal_report_path = std::move(path);
     }

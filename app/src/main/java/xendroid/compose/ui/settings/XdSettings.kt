@@ -74,6 +74,7 @@ import xendroid.compose.ui.design.BadgeTone
 import xendroid.compose.ui.design.LocalXdToast
 import xendroid.compose.ui.design.NoteTone
 import xendroid.compose.ui.design.Xd
+import xendroid.compose.ui.design.XdSkin
 import xendroid.compose.ui.design.XdBadge
 import xendroid.compose.ui.design.XdButton
 import xendroid.compose.ui.design.XdButtonKind
@@ -94,7 +95,9 @@ import xendroid.compose.ui.design.XdStepper
 import xendroid.compose.ui.design.XdSwitch
 import xendroid.compose.ui.design.XdText
 import xendroid.compose.ui.design.XdTextInput
+import xendroid.compose.ui.design.focusMoveSound
 import xendroid.compose.ui.design.focusRing
+import xendroid.compose.ui.design.xdRound
 
 // ------------------------------------------------------------------ data
 
@@ -407,15 +410,18 @@ fun XdSettingRow(
     val meta = SettingCatalog.meta(s)
     val changed = editing.changed(s)
     val dependency = dependencyText(s, editing)
-    val shape = RoundedCornerShape(14.dp)
-    val accent = if (editing.forGame) c.acc else c.changed
+    val shape = xdRound(14.dp)
+    val accent = if (editing.forGame || XdSkin.x360) c.acc else c.changed
     BoxWithConstraints(modifier.fillMaxWidth()) {
         val narrow = maxWidth < 470.dp
         Column(
             Modifier.fillMaxWidth().clip(shape)
                 .background(if (changed) accent.copy(alpha = 0.08f).compositeOver(c.solid(c.s1)) else c.s1)
-                .border(1.dp, if (changed) accent.copy(alpha = 0.28f) else c.line, shape)
-                .padding(start = 14.dp, end = 12.dp, top = 11.dp, bottom = 11.dp)
+                .then(
+                    if (XdSkin.x360) (if (changed) Modifier.border(1.dp, accent.copy(alpha = 0.22f), shape) else Modifier)
+                    else Modifier.border(1.dp, if (changed) accent.copy(alpha = 0.28f) else c.line, shape)
+                )
+                .padding(start = 14.dp, end = 12.dp, top = if (XdSkin.x360) 6.dp else 11.dp, bottom = if (XdSkin.x360) 6.dp else 11.dp)
                 .alpha(if (dependency != null) 0.62f else 1f),
             verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
@@ -462,7 +468,7 @@ private fun RowMeta(s: Setting, editing: SettingsEditing, changed: Boolean, onSh
             changed -> Triple(stringResource(R.string.xd_set_src_changed), c.changed.copy(alpha = 0.2f), c.changed)
             else -> Triple(stringResource(R.string.xd_set_src_default), c.s3, c.fg2)
         }
-        Text(srcText, style = tag, color = srcFg, modifier = Modifier.align(Alignment.CenterVertically).clip(RoundedCornerShape(6.dp))
+        Text(srcText, style = tag, color = srcFg, modifier = Modifier.align(Alignment.CenterVertically).clip(xdRound(6.dp))
             .background(srcBg).padding(horizontal = 7.dp, vertical = 2.dp))
         if (!editing.forGame) {
             val n = editing.gamesOverriding(s).size
@@ -488,7 +494,7 @@ private fun RowMeta(s: Setting, editing: SettingsEditing, changed: Boolean, onSh
 @Composable
 private fun MetaButton(text: String, icon: Boolean = false, onClick: () -> Unit) {
     val c = Xd.colors
-    val shape = RoundedCornerShape(6.dp)
+    val shape = xdRound(6.dp)
     Row(
         Modifier.focusRing(shape).clip(shape).background(c.s2).clickable(role = Role.Button, onClick = onClick)
             .padding(horizontal = 6.dp, vertical = 2.dp),
@@ -502,7 +508,7 @@ private fun MetaButton(text: String, icon: Boolean = false, onClick: () -> Unit)
 @Composable
 private fun PinButton(pinned: Boolean, onClick: () -> Unit) {
     val c = Xd.colors
-    val shape = RoundedCornerShape(9.dp)
+    val shape = xdRound(9.dp)
     val desc = stringResource(if (pinned) R.string.xd_set_pinned_cd else R.string.xd_set_pin)
     Box(
         Modifier
@@ -602,8 +608,8 @@ fun XdControllerSettingRow(s: Setting, editing: SettingsEditing, modifier: Modif
     var focused by remember { mutableStateOf(false) }
     var picking by remember { mutableStateOf(false) }
     if (picking) DriverPickerSheet(s, editing, onOpenDrivers) { picking = false }
-    val shape = RoundedCornerShape(13.dp)
-    val accent = if (editing.forGame) c.acc else c.changed
+    val shape = xdRound(13.dp)
+    val accent = if (editing.forGame || XdSkin.x360) c.acc else c.changed
     val sub = when {
         dependency != null -> dependency
         editing.forGame && changed -> stringResource(R.string.xd_set_c_game_from_global, valueLabel(s, editing.globalRaw(s)))
@@ -616,8 +622,9 @@ fun XdControllerSettingRow(s: Setting, editing: SettingsEditing, modifier: Modif
         editing.set(s, next)
     }
     Row(
-        modifier.fillMaxWidth().heightIn(min = 54.dp)
+        modifier.fillMaxWidth().heightIn(min = if (XdSkin.x360) 40.dp else 54.dp)
             .onFocusChanged { focused = it.isFocused }
+            .focusMoveSound()
             .clip(shape)
             .background(when {
                 focused -> c.acc.copy(alpha = 0.22f).compositeOver(Color.Black.copy(alpha = 0.2f))
@@ -641,7 +648,7 @@ fun XdControllerSettingRow(s: Setting, editing: SettingsEditing, modifier: Modif
                 }
             }
             .alpha(if (dependency != null) 0.55f else 1f)
-            .padding(start = 16.dp, end = 10.dp, top = 8.dp, bottom = 8.dp),
+            .padding(start = 16.dp, end = 10.dp, top = if (XdSkin.x360) 4.dp else 8.dp, bottom = if (XdSkin.x360) 4.dp else 8.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
@@ -670,7 +677,7 @@ fun XdControllerSettingRow(s: Setting, editing: SettingsEditing, modifier: Modif
 @Composable
 private fun ArrowBox(icon: androidx.compose.ui.graphics.vector.ImageVector) {
     val c = Xd.colors
-    Box(Modifier.size(30.dp).clip(RoundedCornerShape(9.dp)).background(c.s2), contentAlignment = Alignment.Center) {
+    Box(Modifier.size(30.dp).clip(xdRound(9.dp)).background(c.s2), contentAlignment = Alignment.Center) {
         Icon(icon, null, Modifier.size(16.dp), tint = c.fg2)
     }
 }
@@ -721,12 +728,12 @@ fun XdResolutionRow(editing: SettingsEditing, compact: Boolean, modifier: Modifi
     val options = x.options.map { it.value to it.label }
     val set: (String) -> Unit = { editing.set(x, it); editing.set(y, it) }
     if (Xd.controller) {
-        val shape = RoundedCornerShape(13.dp)
+        val shape = xdRound(13.dp)
         val changed = editing.changed(x) || editing.changed(y)
-        val accent = if (editing.forGame) c.acc else c.changed
+        val accent = if (editing.forGame || XdSkin.x360) c.acc else c.changed
         var focused by remember { mutableStateOf(false) }
         Row(
-            modifier.fillMaxWidth().heightIn(min = 54.dp).onFocusChanged { focused = it.isFocused }.clip(shape)
+            modifier.fillMaxWidth().heightIn(min = if (XdSkin.x360) 40.dp else 54.dp).onFocusChanged { focused = it.isFocused }.focusMoveSound().clip(shape)
                 .background(when {
                     focused -> c.acc.copy(alpha = 0.22f).compositeOver(Color.Black.copy(alpha = 0.2f))
                     changed -> accent.copy(alpha = 0.13f).compositeOver(Color.White.copy(alpha = 0.05f))
@@ -739,7 +746,7 @@ fun XdResolutionRow(editing: SettingsEditing, compact: Boolean, modifier: Modifi
                     if (d == 0) false else { stepped(x, vx, d, false)?.let(set); true }
                 }
                 .clickable(role = Role.Button) { stepped(x, vx, 1, true)?.let(set) }
-                .padding(start = 16.dp, end = 10.dp, top = 8.dp, bottom = 8.dp),
+                .padding(start = 16.dp, end = 10.dp, top = if (XdSkin.x360) 4.dp else 8.dp, bottom = if (XdSkin.x360) 4.dp else 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Column(Modifier.weight(1f)) {
@@ -850,7 +857,7 @@ private fun PanelHeader(
         scopeSwitch?.invoke()
         XdSearchField(state.query, { state.query = it },
             if (group != null) stringResource(R.string.xd_set_search_in, groupTitle(group)) else stringResource(R.string.xd_set_search),
-            Modifier.widthIn(min = 220.dp, max = 420.dp))
+            Modifier.widthIn(min = 220.dp, max = 420.dp), keyboardOnFocus = !c.controller)
         XdSegmented(SettingLevel.entries.map { it to levelTitle(it) }, state.level, { state.level = it }, counts = perLevel)
     }
     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -927,7 +934,7 @@ private fun SettingRows(
         else XdSettingRow(s, editing, state.showDescriptions, s.key in pinned, pin(s), onOpenDrivers = onOpenDrivers, onShowOverriding = onShowOverriding)
     }
     if (!byGroup) {
-        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) { rows.forEach { one(it) } }
+        Column(verticalArrangement = Arrangement.spacedBy(if (XdSkin.x360) 4.dp else 6.dp)) { rows.forEach { one(it) } }
         return
     }
     Column {
@@ -938,7 +945,7 @@ private fun SettingRows(
                 XdGroupHeader(groupTitle(g), inGroup.size, Modifier.weight(1f))
                 if (onJump != null) XdLink(stringResource(R.string.xd_set_open_tab) + " ›", { onJump(g) }, Modifier.padding(bottom = 6.dp))
             }
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) { inGroup.forEach { one(it) } }
+            Column(verticalArrangement = Arrangement.spacedBy(if (XdSkin.x360) 4.dp else 6.dp)) { inGroup.forEach { one(it) } }
         }
     }
 }

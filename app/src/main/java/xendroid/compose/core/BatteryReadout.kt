@@ -41,6 +41,14 @@ object BatteryReadout {
         return amps * volts
     }
 
+    /**
+     * Minutes until the battery is full, from BatteryManager.computeChargeTimeRemaining()'s
+     * milliseconds: null when Android has no estimate (-1) and when the battery is full already (0),
+     * so a full battery on the charger never reads "full in 0 min".
+     */
+    fun minutesToFull(remainingMs: Long?): Int? =
+        remainingMs?.takeIf { it > 0 }?.let { ((it + 59_999) / 60_000).coerceAtMost(Int.MAX_VALUE.toLong()).toInt() }
+
     /** "1 h 40 min", "35 min". */
     fun duration(minutes: Int): String =
         if (minutes < 60) "$minutes min" else "${minutes / 60} h ${"%02d".format(Locale.ROOT, minutes % 60)} min"
@@ -54,7 +62,7 @@ object BatteryReadout {
         }
         val battery = percent?.let { "BAT $it%" } ?: return power
         val time = when {
-            pluggedIn -> minutesToFull?.let { " full in ${duration(it)}" }
+            pluggedIn -> minutesToFull?.takeIf { it > 0 }?.let { " full in ${duration(it)}" }
             else -> minutesLeft?.let { " ~${duration(it)}" }
         }.orEmpty()
         return "$power · $battery$time"

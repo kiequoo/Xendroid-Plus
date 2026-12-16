@@ -9,6 +9,7 @@
 
 #include "xenia/kernel/xam/user_property.h"
 #include "xenia/base/logging.h"
+#include "xenia/kernel/util/base64.h"
 #include "xenia/kernel/util/shim_utils.h"
 
 namespace xe {
@@ -56,6 +57,19 @@ std::vector<uint8_t> Property::Serialize() const {
         extended_data_.data(), extended_data_.size());
   }
   return serialized_property;
+}
+
+std::optional<std::string> Property::SerializeToBase64() const {
+  const auto property_data = Serialize();
+  return util::Base64Encode(property_data.data(), property_data.size());
+}
+
+std::optional<Property> Property::DeserializeBase64(const std::string base64) {
+  auto decoded = util::Base64Decode(base64);
+  if (!decoded || decoded->size() < sizeof(AttributeKey) + sizeof(X_USER_DATA)) {
+    return std::nullopt;
+  }
+  return xam::Property(std::span<const uint8_t>(*decoded));
 }
 
 void Property::WriteToGuest(XUSER_PROPERTY* property) const {

@@ -122,22 +122,28 @@ dword_result_t NtQueryInformationFile_entry(
       break;
     };
     case XFileNetworkOpenInformation: {
+      auto entry = file->entry();
+      if (!entry) {
+        status = X_STATUS_FILE_CLOSED;
+        out_length = 0;
+        break;
+      }
       // Make sure we're working with up-to-date information, just in case the
       // file size has changed via something other than NtSetInfoFile
       // (eg. seems NtWriteFile might extend the file in some cases). The host
       // lookup can block on a slow drive.
       kernel_state()->RunBlockingIo(
-          [&]() { file->entry()->update(); },
+          [&]() { entry->update(); },
           GuestScheduler::BlockingCallClass::kConcurrent);
 
       auto info = info_ptr.as<X_FILE_NETWORK_OPEN_INFORMATION*>();
-      info->creation_time = file->entry()->create_timestamp();
-      info->last_access_time = file->entry()->access_timestamp();
-      info->last_write_time = file->entry()->write_timestamp();
-      info->change_time = file->entry()->write_timestamp();
-      info->allocation_size = file->entry()->allocation_size();
-      info->end_of_file = file->entry()->size();
-      info->attributes = file->entry()->attributes();
+      info->creation_time = entry->create_timestamp();
+      info->last_access_time = entry->access_timestamp();
+      info->last_write_time = entry->write_timestamp();
+      info->change_time = entry->write_timestamp();
+      info->allocation_size = entry->allocation_size();
+      info->end_of_file = entry->size();
+      info->attributes = entry->attributes();
       out_length = sizeof(*info);
       break;
     }
@@ -217,11 +223,16 @@ dword_result_t NtSetInformationFile_entry(
 
   switch (info_class) {
     case XFileBasicInformation: {
+      auto entry = file->entry();
+      if (!entry) {
+        result = X_STATUS_FILE_CLOSED;
+        break;
+      }
       auto info = info_ptr.as<X_FILE_BASIC_INFORMATION*>();
       // Of the attributes only the directory bit is kept, which a file can't
       // take.
       if ((info->attributes & vfs::kFileAttributeDirectory) &&
-          !(file->entry()->attributes() & vfs::kFileAttributeDirectory)) {
+          !(entry->attributes() & vfs::kFileAttributeDirectory)) {
         result = X_STATUS_INVALID_PARAMETER;
         break;
       }
@@ -231,18 +242,16 @@ dword_result_t NtSetInformationFile_entry(
       kernel_state()->RunBlockingIo(
           [&]() {
             if (info->creation_time) {
-              basic_result &=
-                  file->entry()->SetCreateTimestamp(info->creation_time);
+              basic_result &= entry->SetCreateTimestamp(info->creation_time);
             }
 
             if (info->last_access_time) {
               basic_result &=
-                  file->entry()->SetAccessTimestamp(info->last_access_time);
+                  entry->SetAccessTimestamp(info->last_access_time);
             }
 
             if (info->last_write_time) {
-              basic_result &=
-                  file->entry()->SetWriteTimestamp(info->last_write_time);
+              basic_result &= entry->SetWriteTimestamp(info->last_write_time);
             }
           },
           GuestScheduler::BlockingCallClass::kConcurrent);
@@ -277,24 +286,35 @@ dword_result_t NtSetInformationFile_entry(
         }
         if (target_name.find(':') == std::string::npos &&
             !target_name.starts_with('\\')) {
+          auto root_entry = root_file->entry();
+          if (!root_entry) {
+            return X_STATUS_FILE_CLOSED;
+          }
           const auto base = xe::utf8::find_base_guest_path(target_name);
           const auto leaf = xe::utf8::find_name_from_guest_path(target_name);
-          vfs::Entry* new_parent = base.empty()
-                                       ? root_file->entry()
-                                       : root_file->entry()->ResolvePath(base);
+          vfs::Entry* new_parent =
+              base.empty() ? root_entry : root_entry->ResolvePath(base);
           result =
               file->Rename(new_parent, leaf, info->replace_existing != 0);
           break;
         }
+      }
+      if (!file->entry()) {
+        return X_STATUS_FILE_CLOSED;
       }
 
       result = file->Rename(target_path, info->replace_existing != 0);
       break;
     }
     case XFileDispositionInformation: {
+      auto entry = file->entry();
+      if (!entry) {
+        result = X_STATUS_FILE_CLOSED;
+        break;
+      }
       auto info = info_ptr.as<X_FILE_DISPOSITION_INFORMATION*>();
       bool delete_on_close = info->delete_file ? true : false;
-      file->entry()->SetForDeletion(static_cast<bool>(info->delete_file));
+      entry->SetForDeletion(static_cast<bool>(info->delete_file));
       XELOGW("NtSetInformationFile set deleting flag for {} on close to: {}",
              file->name(), delete_on_close);
       break;
@@ -315,33 +335,43 @@ dword_result_t NtSetInformationFile_entry(
       // The allocation rounds up to whole allocation units. A larger one
       // leaves the file size alone. A smaller one cuts the file to it.
       auto device = file->device();
+      auto entry = file->entry();
+      if (!entry || !device) {
+        result = X_STATUS_FILE_CLOSED;
+        break;
+      }
       uint64_t allocation_size =
           xe::round_up(uint64_t(info->allocation_size),
-                       uint64_t(file->entry()->sectors_per_allocation_unit()) *
+                       uint64_t(entry->sectors_per_allocation_unit()) *
                            device->bytes_per_sector(),
                        false);
       uint64_t file_size = 0;
       kernel_state()->RunBlockingIo(
           [&]() {
-            file->entry()->update();
-            file_size = file->entry()->size();
+            entry->update();
+            file_size = entry->size();
           },
           GuestScheduler::BlockingCallClass::kConcurrent);
       if (allocation_size < file_size) {
         result = file->SetLength(allocation_size);
         kernel_state()->RunBlockingIo(
-            [&]() { file->entry()->update(); },
+            [&]() { entry->update(); },
             GuestScheduler::BlockingCallClass::kConcurrent);
       }
       break;
     }
     case XFileEndOfFileInformation: {
+      auto entry = file->entry();
+      if (!entry) {
+        result = X_STATUS_FILE_CLOSED;
+        break;
+      }
       auto info = info_ptr.as<X_FILE_END_OF_FILE_INFORMATION*>();
       result = file->SetLength(info->end_of_file);
 
       // Update the files vfs::Entry information
       kernel_state()->RunBlockingIo(
-          [&]() { file->entry()->update(); },
+          [&]() { entry->update(); },
           GuestScheduler::BlockingCallClass::kConcurrent);
       break;
     }
@@ -430,11 +460,16 @@ dword_result_t NtQueryVolumeInformationFile_entry(
     }
     case XFileFsSizeInformation: {
       auto device = file->device();
+      auto entry = file->entry();
+      if (!entry || !device) {
+        status = X_STATUS_FILE_CLOSED;
+        out_length = 0;
+        break;
+      }
       auto info = info_ptr.as<X_FILE_FS_SIZE_INFORMATION*>();
       info->total_allocation_units = device->total_allocation_units();
       info->available_allocation_units = device->available_allocation_units();
-      info->sectors_per_allocation_unit =
-          file->entry()->sectors_per_allocation_unit();
+      info->sectors_per_allocation_unit = entry->sectors_per_allocation_unit();
       info->bytes_per_sector = device->bytes_per_sector();
       // TODO(gibbed): sanity check, XCTD userland code seems to require this.
       assert_true(info->bytes_per_sector == 0x200);
@@ -443,6 +478,11 @@ dword_result_t NtQueryVolumeInformationFile_entry(
     }
     case XFileFsAttributeInformation: {
       auto device = file->device();
+      if (!device) {
+        status = X_STATUS_FILE_CLOSED;
+        out_length = 0;
+        break;
+      }
       const auto& name = device->name();
       auto info = info_ptr.as<X_FILE_FS_ATTRIBUTE_INFORMATION*>();
       info->attributes = device->attributes();
@@ -459,8 +499,13 @@ dword_result_t NtQueryVolumeInformationFile_entry(
       break;
     }
     case XFileFsDeviceInformation: {
-      auto info = info_ptr.as<X_FILE_FS_DEVICE_INFORMATION*>();
       auto file_device = file->device();
+      if (!file_device) {
+        status = X_STATUS_FILE_CLOSED;
+        out_length = 0;
+        break;
+      }
+      auto info = info_ptr.as<X_FILE_FS_DEVICE_INFORMATION*>();
       XELOGW("Stub XFileFsDeviceInformation!");
       info->device_type =
           FILE_DEVICE_UNKNOWN;  // 415608D8 checks for FILE_DEVICE_EHSTOR;

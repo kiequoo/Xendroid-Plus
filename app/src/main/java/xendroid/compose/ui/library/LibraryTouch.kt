@@ -55,6 +55,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
+import xendroid.compose.ui.design.xdBackdrop
 import xendroid.compose.R
 import xendroid.compose.data.Game
 import xendroid.compose.ui.design.BBottomBar
@@ -82,6 +83,7 @@ import xendroid.compose.ui.design.XdStatusPill
 import xendroid.compose.ui.design.XdText
 import xendroid.compose.ui.design.padButtonOf
 import xendroid.compose.ui.design.part
+import xendroid.compose.ui.design.xdRound
 import xendroid.compose.ui.design.verticalScrollFade
 
 /** One library card's art: the cover file (or icon) and whether only the 64 px icon exists. */
@@ -119,7 +121,7 @@ fun LibraryTouch(
     val pickedCover = remember { FocusRequester() }
     // The key of the chosen game's card while it is composed (it carries pickedCover).
     var pickedKey by remember { mutableStateOf<String?>(null) }
-    BoxWithConstraints(Modifier.fillMaxSize().background(c.bg).firstFocusTo {
+    BoxWithConstraints(Modifier.fillMaxSize().xdBackdrop(c).firstFocusTo {
         val key = pickedKey
         when {
             key != null && gridState.layoutInfo.visibleItemsInfo.any { it.key == key } -> pickedCover
@@ -268,7 +270,7 @@ private fun LibraryCard(
 ) {
     val c = Xd.colors
     var focused by remember { mutableStateOf(false) }
-    val radius = RoundedCornerShape(c.coverRadius)
+    val radius = xdRound(c.coverRadius)
     Column(
         modifier
             .onFocusChanged { focused = it.isFocused; if (it.isFocused) onFocused() }
@@ -286,7 +288,7 @@ private fun LibraryCard(
                 }
             ).padding(if (focused || picked) 2.dp else 0.dp)
         ) {
-            GameCover(art.model, game.name, art.smart, favorite = data.favorite(game), discLabel = discBadge(game))
+            GameCover(art.model, game.name, art.smart, favorite = data.favorite(game), discLabel = discBadge(game), liveCount = data.liveCount(game))
         }
         Text(game.name, style = XdText.labelSm.copy(fontSize = if (small) 11.5.sp else 12.5.sp, lineHeight = 15.sp), color = c.fg,
             maxLines = 2, overflow = TextOverflow.Ellipsis)
@@ -326,7 +328,7 @@ fun LibraryDetailPanel(
             Box(Modifier.matchParentSize().background(Brush.verticalGradient(listOf(Color(0x3315191C), c.s1), startY = 0f)))
             Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 14.dp),
                 verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                Box(Modifier.width(86.dp)) { GameCover(art.model, game.name, art.smart, favorite = data.favorite(game)) }
+                Box(Modifier.width(86.dp)) { GameCover(art.model, game.name, art.smart, favorite = data.favorite(game), liveCount = data.liveCount(game)) }
                 Column(Modifier.weight(1f)) {
                     Text(game.name, style = XdText.h2.copy(lineHeight = 22.sp), color = c.fg, maxLines = 3, overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.padding(bottom = 6.dp))

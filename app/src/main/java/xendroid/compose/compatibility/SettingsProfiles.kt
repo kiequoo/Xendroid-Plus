@@ -101,7 +101,7 @@ object SettingsProfiles {
      * storage, licences, patches and plugins, the input and output backends.
      */
     val ALLOWED_KEYS: Set<String> = setOf(
-        "GPU|framerate_limit", "GPU|guest_display_refresh_cap", "GPU|anisotropic_override",
+        "GPU|framerate_limit", "GPU|smart_30fps_lock", "GPU|guest_display_refresh_cap", "GPU|anisotropic_override",
         "GPU|draw_resolution_scale_x", "GPU|draw_resolution_scale_y", "GPU|draw_resolution_scaled_texture_offsets",
         "GPU|draw_resolution_scale_threshold", "GPU|gpu_texture_lod_bias",
         "GPU|readback_resolve", "GPU|occlusion_query", "GPU|vulkan_mid_frame_submission_draws",

@@ -5700,6 +5700,15 @@ void VulkanCommandProcessor::IssueSwap(uint32_t frontbuffer_ptr,
     return;
   }
 
+  const uint64_t now_ns = static_cast<uint64_t>(
+      std::chrono::duration_cast<std::chrono::nanoseconds>(
+          std::chrono::steady_clock::now().time_since_epoch())
+          .count());
+  if (!smart_30fps_pacer_.Evaluate(now_ns, cvars::smart_30fps_lock).present) {
+    EndSubmission(true);
+    return;
+  }
+
   // In case the swap command is the only one in the frame.
   if (!BeginSubmission(true)) {
     return;
@@ -8288,8 +8297,24 @@ bool VulkanCommandProcessor::IssueDraw(xenos::PrimitiveType prim_type,
         return true;
       }
     }
-    // Special copy handling.
-    return IssueCopy();
+    // Direct3D resolves by drawing a rectangle list with the rectangle in vf0.
+    // It also leaves the copy mode set for zero-area triangles drawn after a
+    // resolve. Of other primitives, only memory exports have an effect here.
+    if (prim_type == xenos::PrimitiveType::kRectangleList) {
+      return IssueCopy();
+    }
+    if (regs[XE_GPU_REG_RB_COPY_CONTROL] ||
+        regs[XE_GPU_REG_RB_COPY_DEST_INFO]) {
+      static bool copy_not_rectangle_logged = false;
+      if (!copy_not_rectangle_logged) {
+        copy_not_rectangle_logged = true;
+        XELOGW(
+            "Primitive type {} drawn in the copy mode with copy control "
+            "{:08X} and destination info {:08X}, not resolving",
+            uint32_t(prim_type), regs[XE_GPU_REG_RB_COPY_CONTROL],
+            regs[XE_GPU_REG_RB_COPY_DEST_INFO]);
+      }
+    }
   }
 
   if (regs.Get<reg::RB_SURFACE_INFO>().surface_pitch == 0) {
@@ -9802,7 +9827,7 @@ bool VulkanCommandProcessor::IssueDraw(xenos::PrimitiveType prim_type,
                primitive_processing_result.guest_index_base,
                primitive_processing_result.guest_draw_vertex_count *
                    uint32_t(sizeof(uint32_t)))) ||
-          VertexFetchInMemexportRange(regs, *vertex_shader)));
+          VertexFetchInMemexportRange(regs, *vertex_shader, pixel_shader)));
   }
   {
     // Select this draw's shared-memory set, forcing a re-bind only if it
@@ -9943,9 +9968,14 @@ bool VulkanCommandProcessor::IssueDraw(xenos::PrimitiveType prim_type,
           xenos::xe_gpu_vertex_fetch_t vfetch_constant =
               regs.GetVertexFetch(i * 32 + j);
           if (vfetch_constant.type == xenos::FetchConstantType::kVertex) {
-            vfetch_addresses[vfetch_current_queued] =
-                xenos::CpuToGpu(vfetch_constant.address << 2) >> 2;
-            vfetch_sizes[vfetch_current_queued++] = vfetch_constant.size;
+            uint32_t vfetch_start = xenos::CpuToGpu(vfetch_constant.address << 2);
+            uint32_t vfetch_length = vfetch_constant.size << 2;
+            if (vfetch_start < SharedMemory::kBufferSize) {
+              vfetch_length = std::min(
+                  vfetch_length, SharedMemory::kBufferSize - vfetch_start);
+            }
+            vfetch_addresses[vfetch_current_queued] = vfetch_start >> 2;
+            vfetch_sizes[vfetch_current_queued++] = vfetch_length >> 2;
           }
         }
       }

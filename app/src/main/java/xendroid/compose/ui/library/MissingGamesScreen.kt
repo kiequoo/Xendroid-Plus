@@ -6,13 +6,15 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.HorizontalDivider
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -39,6 +41,7 @@ import xendroid.compose.ui.design.XdIcons
 import xendroid.compose.ui.design.XdNote
 import xendroid.compose.ui.design.XdSingleScreen
 import xendroid.compose.ui.design.XdText
+import xendroid.compose.ui.design.xdRound
 
 /**
  * L06, lote 6: the games played or seen before that the last scan did not list, as a screen:
@@ -60,31 +63,43 @@ fun MissingGamesScreen(
     onBack: () -> Unit,
 ) {
     BackHandler(onBack = onBack)
-    val c = Xd.colors
     XdSingleScreen(
         title = stringResource(R.string.missing_title),
         subtitle = gamesText(missing.size),
         onBack = onBack,
         headIcon = XdIcons.inbox,
+        scroll = false,
         actions = { XdButton(stringResource(R.string.lib_menu_folders), onFolders, kind = XdButtonKind.GHOST, size = XdButtonSize.SM, icon = XdIcons.folder) },
     ) {
-        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            if (missing.isEmpty()) XdEmpty(stringResource(R.string.missing_none))
-            else BoxWithConstraints {
+        if (missing.isEmpty()) {
+            Column(Modifier.fillMaxSize().padding(bottom = 18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                XdEmpty(stringResource(R.string.missing_none))
+                XdNote(stringResource(R.string.missing_note))
+            }
+        } else {
+            BoxWithConstraints(Modifier.fillMaxSize()) {
                 val narrow = maxWidth < 560.dp
-                XdCard(Modifier.fillMaxWidth()) {
-                    Column {
-                        missing.forEachIndexed { i, title ->
+                LazyColumn(
+                    Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(bottom = 18.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    itemsIndexed(missing, key = ::missingItemKey) { _, title ->
+                        XdCard(Modifier.fillMaxWidth(), tight = true) {
                             MissingRow(title, activity[title.titleId], coverOf, narrow, onRemove, onAddFolderOf, onFind)
-                            if (i < missing.lastIndex && !c.controller) HorizontalDivider(thickness = 1.dp, color = c.line)
                         }
+                    }
+                    item(key = "missing_note") {
+                        XdNote(stringResource(R.string.missing_note))
                     }
                 }
             }
-            XdNote(stringResource(R.string.missing_note))
         }
     }
 }
+
+/** Unique, stable LazyColumn item key even when entries share a titleId. */
+internal fun missingItemKey(index: Int, title: MissingTitle): String = "${title.titleId}:$index"
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -108,7 +123,7 @@ private fun MissingRow(
     }
     Row(Modifier.fillMaxWidth().padding(vertical = 12.dp), verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-        AsyncImage(coverOf(title.titleId), null, Modifier.width(44.dp).aspectRatio(0.75f).clip(RoundedCornerShape(7.dp)), contentScale = ContentScale.Crop)
+        AsyncImage(coverOf(title.titleId), null, Modifier.width(44.dp).aspectRatio(0.75f).clip(xdRound(7.dp)), contentScale = ContentScale.Crop)
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
             Text(title.name, style = XdText.label, color = c.fg)
             XdNote(reasonText(title.reason), tone = if (title.reason == MissingTitles.Reason.FOLDER_AWAY) NoteTone.WARN else NoteTone.MUTED)

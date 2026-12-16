@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="xd_export_frontend_shortcut">Export frontend shortcut (.xendroid)</string>
+    <string name="xd_export_frontend_shortcut_sub">Save a .xendroid launcher file for Daijishō, Beacon, or ES-DE</string>
+    <string name="xd_shortcut_exported">Shortcut exported for %1$s</string>
+    <string name="xd_shortcut_export_failed">Could not export shortcut for %1$s</string>
+    <string name="xd_power_card_title">Power &amp; thermal presets</string>
+    <string name="xd_power_card_sub">Switch frame cap, GPU clock boost, native 1x scale, and ZeroFG together.</string>
+    <string name="xd_power_custom">Custom</string>
+    <string name="xd_power_economy">Economy</string>
+    <string name="xd_power_economy_sub">30 FPS · 1x · Standard clocks · ZeroFG off</string>
+    <string name="xd_power_balanced">Balanced</string>
+    <string name="xd_power_balanced_sub">60 FPS · 1x · Standard clocks · ZeroFG off</string>
+    <string name="xd_power_performance">Performance</string>
+    <string name="xd_power_performance_sub">Uncapped FPS · 1x · Max GPU clocks · ZeroFG off</string>
+    <string name="xd_power_applied">%1$s power preset applied</string>
+</resources>

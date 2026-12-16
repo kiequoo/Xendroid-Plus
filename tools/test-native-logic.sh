@@ -35,7 +35,7 @@ if [[ "$(uname -m)" == "x86_64" ]]; then
     arch=(-mssse3)
 fi
 flags=(-std=c++20 -O1 -Wall "${arch[@]}" -I "$cpp" -I "$cpp/xenia" -I "$cpp/xenia/src" -I "$test/stubs")
-for name in presentation_runtime_test pipeline_cache_file_test vblank_pacer_test changed_settings_test frame_stats_test audio_buffer_tuner_test audio_block_renderer_test xex_header_test fatx_package_name_test socket_option_test xnet_startup_test structured_jumps_test draw_export_tracker_test gpu_compat_perf_test xam_live_signin_test jit_frame_start_test bench_tools_logic_test; do
+for name in presentation_runtime_test pipeline_cache_file_test vblank_pacer_test smart_frame_pacer_test changed_settings_test frame_stats_test audio_buffer_tuner_test audio_block_renderer_test xex_header_test fatx_package_name_test socket_option_test xnet_startup_test structured_jumps_test draw_export_tracker_test gpu_compat_perf_test xam_live_signin_test jit_frame_start_test bench_tools_logic_test; do
     "${cxx[@]}" "${flags[@]}" "$test/$name.cc" -o "$build/$name"
 done
 # C01: the crash record is a source file of its own (signal-handler code).
@@ -44,6 +44,7 @@ done
 "$build/presentation_runtime_test"
 "$build/pipeline_cache_file_test" "$build/pipeline-cache-scratch"
 "$build/vblank_pacer_test"
+"$build/smart_frame_pacer_test"
 "$build/changed_settings_test"
 "$build/frame_stats_test"
 "$build/audio_buffer_tuner_test"
@@ -232,6 +233,70 @@ done
 "${cxx[@]}" "${flags[@]}" -Wno-attributes -Wno-unused-function -Wno-sign-compare -Werror -pthread "$test/fiber_tls_migration_test.cc" \
     "$cpp/xenia/src/xenia/base/mutex.cc" -o "$build/fiber_tls_migration_test"
 "$build/fiber_tls_migration_test" "$cpp"
+# v0.5.2 PR #193: ZPD slot report handle index.
+"${cxx[@]}" "${flags[@]}" -Werror "$test/zpd_slot_index_test.cc" -o "$build/zpd_slot_index_test"
+"$build/zpd_slot_index_test" "$cpp"
+# v0.5.1 #181: System Link UDP room-code relay (XDR1 codec & transport wiring).
+"${cxx[@]}" "${flags[@]}" -Werror "$test/systemlink_relay_test.cc" -o "$build/systemlink_relay_test"
+"$build/systemlink_relay_test" "$cpp"
+# v0.5.2 Phase 1A: RFC 5389 STUN probe & NAT classification.
+"${cxx[@]}" "${flags[@]}" -Werror -pthread "$test/stun_probe_codec_test.cc" \
+    "$cpp/xenia/src/xenia/kernel/net/stun_probe.cc" -o "$build/stun_probe_codec_test"
+"$build/stun_probe_codec_test"
+# v0.5.2 Phase 1A: Direct P2P (XDP2/XDL2) codec, invite tokens & loopback guard.
+"${cxx[@]}" "${flags[@]}" -Werror "$test/systemlink_p2p_codec_test.cc" -o "$build/systemlink_p2p_codec_test"
+"$build/systemlink_p2p_codec_test" "$cpp"
+# v0.5.2 Phase 1B: Netplay RFC 3986 URL utils, XLiveAPI JSON helpers, CSV & NAT mapping.
+"${cxx[@]}" "${flags[@]}" -Werror -pthread "$test/netplay_url_xlive_test.cc" \
+    "$cpp/xenia/src/xenia/kernel/util/url_utils.cc" \
+    "$cpp/xenia/src/xenia/kernel/json/base_object_json.cc" \
+    "$cpp/xenia/src/xenia/kernel/json/http_response_object_json.cc" \
+    "$cpp/xenia/src/xenia/kernel/net/stun_probe.cc" \
+    -o "$build/netplay_url_xlive_test"
+"$build/netplay_url_xlive_test" "$cpp"
+# v0.5.2 pre-merge: XLiveAPI async init/cancel/shutdown controller & API address normalization.
+"${cxx[@]}" "${flags[@]}" -Werror -pthread "$test/xlive_init_controller_test.cc" \
+    -o "$build/xlive_init_controller_test"
+"$build/xlive_init_controller_test"
+# v0.5.4: NetworkAdapterManager Android adapter discovery & lock-protected getters race test.
+"${cxx[@]}" -I "$test/stubs_net_adapter" "${flags[@]}" \
+    -I "$cpp/xenia/third_party/fmt/include" -DFMT_HEADER_ONLY -Werror -pthread \
+    "$test/network_adapter_manager_test.cc" \
+    "$cpp/xenia/src/xenia/kernel/util/network_adapter_manager_android.cc" \
+    -o "$build/network_adapter_manager_test"
+"$build/network_adapter_manager_test"
+# v0.5.5: HostTransport 64-bit native socket sentinel & non-blocking Accept EAGAIN behavior test.
+"${cxx[@]}" -I "$test/stubs_host_transport" "${flags[@]}" \
+    -Wno-sign-compare -Wno-unused-function -Werror -pthread \
+    "$test/host_transport_accept_test.cc" \
+    "$cpp/xenia/src/xenia/kernel/host_transport.cc" \
+    "$cpp/xenia/src/xenia/kernel/host_transport_posix.cc" \
+    -o "$build/host_transport_accept_test"
+"$build/host_transport_accept_test" "$cpp"
+# v0.5.6: Persistent POSIX worker pool for JNI calls originating on guest fibers.
+"${cxx[@]}" "${flags[@]}" -Werror -pthread "$test/jni_worker_pool_test.cc" \
+    -o "$build/jni_worker_pool_test"
+"$build/jni_worker_pool_test"
+# v0.5.6: XamLoaderLaunchTitle target resolution (XLAUNCH_KEYWORD_DEFAULT_APP "" vs DASH).
+"${cxx[@]}" "${flags[@]}" -Werror "$test/xam_loader_util_test.cc" \
+    -o "$build/xam_loader_util_test"
+"$build/xam_loader_util_test"
+# v0.5.6: XStorage backend compatibility filtering (RDR TU0 vs 2014 TMS archive).
+"${cxx[@]}" "${flags[@]}" -Werror "$test/xstorage_compat_test.cc" \
+    -o "$build/xstorage_compat_test"
+"$build/xstorage_compat_test"
+# v0.5.2 pre-merge: Lossless.dll PeImage::open status classification (NotInstalled vs UnreadableFile vs NotPE).
+cat > "$build/lsfg_dxbc_stub.cc" <<'EOF'
+#include "lsfg_dxbc.h"
+namespace lsfg {
+bool translateDxbc(const uint8_t*, uint32_t, std::vector<uint32_t>&) { return false; }
+}
+EOF
+"${cxx[@]}" -std=c++20 -O1 -Wall -Wextra -Werror \
+    -I "$cpp/third_party/lsfg" -I "$test/stubs" \
+    "$test/lsfg_dll_status_test.cc" "$cpp/third_party/lsfg/lsfg_dll.cpp" "$build/lsfg_dxbc_stub.cc" \
+    -o "$build/lsfg_dll_status_test"
+"$build/lsfg_dll_status_test"
 # Host threads and APC delivery (Thread::QueueUserCallback) on the fork's Android
 # path (XE_PLATFORM_xendroid), so only with the NDK; Xenia's headers need clang.
 if [[ -n "${XENDROID_NDK:-}" ]]; then

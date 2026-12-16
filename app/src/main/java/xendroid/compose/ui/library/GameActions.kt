@@ -1,5 +1,6 @@
 package xendroid.compose.ui.library
 
+import android.app.ActivityOptions
 import android.content.Context
 import android.net.Uri
 import android.util.Log
@@ -50,6 +51,7 @@ import xendroid.compose.ui.design.Xd
 import xendroid.compose.ui.design.XdBar
 import xendroid.compose.ui.design.XdButton
 import xendroid.compose.ui.design.XdButtonKind
+import xendroid.compose.ui.design.XdSkin
 import xendroid.compose.ui.design.XdIcons
 import xendroid.compose.ui.design.XdMenuItem
 import xendroid.compose.ui.design.XdNote
@@ -175,7 +177,10 @@ class GameActions internal constructor(
             if (options != null && args == null) { toast.show(context.getString(R.string.lib_launch_prepare_failed)); return@launch }
             runCatching {
                 EmuProcessLink.killStaleEmu(context)
-                context.startActivity(vm.buildLaunchIntent(game, args.orEmpty()))
+                val intent = vm.buildLaunchIntent(game, args.orEmpty())
+                // The Xbox 360 Experience fades the dashboard out and the loading page in, in place of the system's slide.
+                val move = if (XdSkin.x360) ActivityOptions.makeCustomAnimation(context, R.anim.x360_launch_in, R.anim.x360_launch_out).toBundle() else null
+                context.startActivity(intent, move)
             }.onFailure { Log.w("GameLibrary", "Starting the game failed", it) }
         }
     }
@@ -302,7 +307,7 @@ fun GameActionDialogs(actions: GameActions) {
                 XdButton(stringResource(R.string.lib_boot_anyway), { actions.discInstall = null; actions.launch(game, options) }, kind = XdButtonKind.GHOST)
                 XdButton(stringResource(R.string.lib_install), { actions.installFromDisc(game) }, kind = XdButtonKind.PRIMARY)
             }) {
-            Text(pluralStringResource(R.plurals.lib_install_disc_text, count, count), style = XdText.bodySm, color = c.fg2)
+            Text(pluralStringResource(R.plurals.lib_install_disc_text, count, count), style = XdText.bodySm, color = Xd.colors.fg2)
         }
     }
     actions.collections?.let { game -> CollectionsSheet(actions, game) }
@@ -320,7 +325,7 @@ fun GameActionDialogs(actions: GameActions) {
                 XdButton(stringResource(R.string.lib_shader_cache_action), { actions.clearCache(game) }, kind = XdButtonKind.PRIMARY)
             }) {
             Text(stringResource(R.string.lib_shader_cache_text, android.text.format.Formatter.formatShortFileSize(context, bytes)),
-                style = XdText.bodySm, color = c.fg2)
+                style = XdText.bodySm, color = Xd.colors.fg2)
         }
     }
     actions.compressConfirm?.let { game ->
@@ -329,7 +334,7 @@ fun GameActionDialogs(actions: GameActions) {
                 XdButton(stringResource(R.string.common_cancel), { actions.compressConfirm = null }, kind = XdButtonKind.GHOST)
                 XdButton(stringResource(R.string.lib_compress_action), { actions.startCompress(game) }, kind = XdButtonKind.PRIMARY)
             }) {
-            Text(stringResource(R.string.lib_compress_text), style = XdText.bodySm, color = c.fg2)
+            Text(stringResource(R.string.lib_compress_text), style = XdText.bodySm, color = Xd.colors.fg2)
         }
     }
     val compress by actions.compressor.state.collectAsStateWithLifecycle()
@@ -337,10 +342,10 @@ fun GameActionDialogs(actions: GameActions) {
         is CompressState.Busy -> XdSheet(onDismiss = {}, title = s.message, dismissible = false) {
             if (s.progress >= 0f) {
                 XdBar(s.progress)
-                Text(stringResource(R.string.lib_compress_progress, (s.progress * 100).toInt()), style = XdText.small, color = c.fg3)
+                Text(stringResource(R.string.lib_compress_progress, (s.progress * 100).toInt()), style = XdText.small, color = Xd.colors.fg3)
             } else {
                 XdBar(0.15f)
-                Text(stringResource(R.string.lib_may_take_while), style = XdText.small, color = c.fg3)
+                Text(stringResource(R.string.lib_may_take_while), style = XdText.small, color = Xd.colors.fg3)
             }
         }
         // Dismissing keeps it: a stray tap outside must never delete the .iso.
@@ -349,7 +354,7 @@ fun GameActionDialogs(actions: GameActions) {
                 XdButton(stringResource(R.string.lib_keep_it), actions.compressor::keepIso, kind = XdButtonKind.GHOST)
                 XdButton(stringResource(R.string.lib_delete_iso), actions.compressor::deleteIso, kind = XdButtonKind.DANGER)
             }) {
-            Text(stringResource(R.string.lib_delete_iso_text, s.zarName, s.isoName, formatSize(s.isoBytes)), style = XdText.bodySm, color = c.fg2)
+            Text(stringResource(R.string.lib_delete_iso_text, s.zarName, s.isoName, formatSize(s.isoBytes)), style = XdText.bodySm, color = Xd.colors.fg2)
         }
         is CompressState.Done -> XdSheet(onDismiss = { actions.compressor.dismiss(); actions.library.refresh() }, title = stringResource(R.string.common_done),
             actions = { XdButton(stringResource(R.string.common_ok), { actions.compressor.dismiss(); actions.library.refresh() }, kind = XdButtonKind.PRIMARY) }) {
@@ -374,7 +379,7 @@ private fun CollectionsSheet(actions: GameActions, game: Game) {
     var confirmDelete by remember { mutableStateOf<String?>(null) }
     XdSheet(onDismiss = { actions.collections = null }, title = stringResource(R.string.lib_collections), subtitle = game.name,
         actions = { XdButton(stringResource(R.string.xd_done), { actions.collections = null }, kind = XdButtonKind.PRIMARY) }) {
-        if (collections.isEmpty()) Text(stringResource(R.string.col_none), style = XdText.bodySm, color = c.fg3)
+        if (collections.isEmpty()) Text(stringResource(R.string.col_none), style = XdText.bodySm, color = Xd.colors.fg3)
         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
             for (collection in collections) {
                 val member = game.identityKey in collection.members
@@ -384,7 +389,7 @@ private fun CollectionsSheet(actions: GameActions, game: Game) {
                         onClick = { actions.editCollectionsWith(game) { GameCollections.setMember(it, collection.name, game.identityKey, !member) } },
                         icon = if (member) XdIcons.check else XdIcons.plus,
                         subtitle = pluralStringResource(R.plurals.xd_lib_games, collection.members.size, collection.members.size),
-                        tint = if (member) c.acc else null,
+                        tint = if (member) Xd.colors.acc else null,
                         modifier = Modifier.weight(1f),
                     )
                     xendroid.compose.ui.design.XdIconButton(XdIcons.trash, stringResource(R.string.common_delete), { confirmDelete = collection.name })
@@ -401,7 +406,7 @@ private fun CollectionsSheet(actions: GameActions, game: Game) {
                 }, enabled = GameCollections.cleanName(newName) != null, icon = XdIcons.plus)
             }
         }
-        Text(stringResource(R.string.col_note), style = XdText.small, color = c.fg3)
+        Text(stringResource(R.string.col_note), style = XdText.small, color = Xd.colors.fg3)
     }
     confirmDelete?.let { name ->
         XdSheet(onDismiss = { confirmDelete = null }, title = stringResource(R.string.col_delete_title, name),
@@ -411,7 +416,7 @@ private fun CollectionsSheet(actions: GameActions, game: Game) {
                     confirmDelete = null
                     actions.editCollectionsWith(game) { GameCollections.delete(it, name) }
                 }, kind = XdButtonKind.DANGER)
-            }) { Text(stringResource(R.string.col_delete_text), style = XdText.bodySm, color = c.fg2) }
+            }) { Text(stringResource(R.string.col_delete_text), style = XdText.bodySm, color = Xd.colors.fg2) }
     }
 }
 
@@ -431,7 +436,7 @@ fun RatingSheet(current: CompatStatus?, onDismiss: () -> Unit, onSave: (CompatSt
         }
         XdTextInput(note, { if (it.length <= 500) note = it }, Modifier.fillMaxWidth(), placeholder = stringResource(R.string.rate_notes),
             mono = false, width = 520.dp)
-        Text(stringResource(R.string.rate_note), style = XdText.small, color = c.fg3)
+        Text(stringResource(R.string.rate_note), style = XdText.small, color = Xd.colors.fg3)
     }
 }
 

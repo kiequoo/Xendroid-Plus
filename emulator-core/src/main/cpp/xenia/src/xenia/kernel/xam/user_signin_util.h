@@ -20,10 +20,83 @@ namespace kernel {
 namespace xam {
 
 // Deterministic Xbox Live online XUID (0x0009............) derived from an
-// offline profile XUID when live_signin is enabled in memory without rewriting
-// the profile's Account file on disk.
+// offline profile XUID via 64-bit SplitMix64 hashing when live_signin is
+// enabled in memory without rewriting the profile's Account file on disk.
+// Mixes all 64 bits (including the random_u16 in bits 47..32 from
+// GenerateXuid()) into the valid 31-bit online range [1, 0x7FFFFFFF].
 inline constexpr uint64_t DeriveOfflineLiveXuid(uint64_t offline_xuid) {
-  return (0x9ULL << 48) | (offline_xuid & 0x7FFFFFFFULL);
+  uint64_t z = offline_xuid + 0x9E3779B97F4A7C15ULL;
+  z = (z ^ (z >> 30)) * 0xBF58476D1CE4E5B9ULL;
+  z = (z ^ (z >> 27)) * 0x94D049BB133111EBULL;
+  z = z ^ (z >> 31);
+  const uint64_t low = z & 0x7FFFFFFFULL;
+  return (0x9ULL << 48) | (low ? low : 1ULL);
+}
+
+inline constexpr int32_t kNetworkModeOffline = 0;
+inline constexpr int32_t kNetworkModeLan = 1;
+inline constexpr int32_t kNetworkModeXboxLive = 2;
+
+struct LiveStartupNotifications {
+  uint32_t connection_status;
+  uint32_t link_state;
+};
+
+inline constexpr LiveStartupNotifications ResolveLiveStartupNotifications(
+    bool network_enabled, int32_t network_mode) {
+  constexpr uint32_t kOnlineConnectionEstablished = 0x001510F0u;
+  constexpr uint32_t kOnlineDisconnected = 0x001510F1u;
+  if (!network_enabled) {
+    return {kOnlineDisconnected, 0u};
+  }
+  switch (network_mode) {
+    case kNetworkModeLan:
+      return {kOnlineDisconnected, 1u};
+    case kNetworkModeXboxLive:
+      return {kOnlineConnectionEstablished, 1u};
+    case kNetworkModeOffline:
+    default:
+      return {kOnlineDisconnected, 0u};
+  }
+}
+
+inline X_HRESULT ResolveGetXuidResult(uint64_t offline_xuid, uint64_t logon_xuid,
+                                      bool signed_in_to_live,
+                                      uint32_t type_mask, uint64_t* out_xuid) {
+  if (out_xuid) {
+    *out_xuid = 0;
+  }
+  // Only a user signed in to Live exposes an online XUID.
+  uint32_t types = X_USER_XUID_OFFLINE;
+  if (signed_in_to_live) {
+    types |= X_USER_XUID_ONLINE;
+  }
+  types &= type_mask;
+
+  if (types & X_USER_XUID_ONLINE) {
+    if (out_xuid) {
+      *out_xuid = logon_xuid;
+    }
+    return X_E_SUCCESS;
+  }
+  if (types & X_USER_XUID_OFFLINE) {
+    if (out_xuid) {
+      *out_xuid = offline_xuid;
+    }
+    return X_E_SUCCESS;
+  }
+  return X_E_NO_SUCH_USER;
+}
+
+// Enables Xbox Live sign-in in memory (with deterministic 0x0009... online XUID
+// and Gold tier) whenever the title quirk `live_signin` is set OR the user
+// explicitly enabled Xbox Live (Netplay) mode, without mutating on-disk Account
+// files.
+inline constexpr bool ResolveEffectiveLiveSignin(bool live_signin_cvar,
+                                                 bool network_enabled,
+                                                 int32_t network_mode) {
+  return live_signin_cvar ||
+         (network_enabled && network_mode == kNetworkModeXboxLive);
 }
 
 inline bool ResolveAccountLiveEnabled(const X_XAMACCOUNTINFO& account,
@@ -39,21 +112,6 @@ inline uint64_t ResolveAccountOnlineXuid(uint64_t offline_xuid,
   }
   const uint64_t stored = account.GetOnlineXUID();
   return stored ? stored : DeriveOfflineLiveXuid(offline_xuid);
-}
-
-inline uint32_t ResolveAccountSigninState(const X_XAMACCOUNTINFO& account,
-                                          bool live_signin_override) {
-  // SignInState::SignedInToLive = 2, SignInState::SignedInLocally = 1.
-  return ResolveAccountLiveEnabled(account, live_signin_override) ? 2u : 1u;
-}
-
-inline uint64_t ResolveAccountLogonXuid(uint64_t offline_xuid,
-                                        const X_XAMACCOUNTINFO& account,
-                                        bool live_signin_override) {
-  return ResolveAccountLiveEnabled(account, live_signin_override)
-             ? ResolveAccountOnlineXuid(offline_xuid, account,
-                                        live_signin_override)
-             : offline_xuid;
 }
 
 inline uint32_t ResolveAccountSubscriptionTier(const X_XAMACCOUNTINFO& account,
@@ -94,46 +152,6 @@ inline uint32_t ResolveAccountUserFlags(const X_XAMACCOUNTINFO& account,
                                         bool live_signin_override) {
   return ResolveAccountCachedFlags(account, live_signin_override) |
          ResolveAccountReservedFlags(account, live_signin_override);
-}
-
-inline uint64_t SelectSigninInfoXuid(uint64_t offline_xuid,
-                                     uint64_t online_xuid, uint64_t logon_xuid,
-                                     uint32_t flags) {
-  // ONLINE_XUID_ONLY wins when both are set.
-  if (flags & X_USER_GET_SIGNIN_INFO_ONLINE_XUID_ONLY) {
-    return online_xuid;
-  }
-  if (flags & X_USER_GET_SIGNIN_INFO_OFFLINE_XUID_ONLY) {
-    return offline_xuid;
-  }
-  return logon_xuid;
-}
-
-inline X_HRESULT SelectGetXuidResult(uint64_t offline_xuid,
-                                     uint64_t online_xuid,
-                                     bool signed_in_to_live, uint32_t type_mask,
-                                     uint64_t* out_xuid) {
-  // Only a user signed in to Live has an online XUID to give.
-  uint32_t types = X_USER_XUID_OFFLINE;
-  if (signed_in_to_live) {
-    types |= X_USER_XUID_ONLINE;
-  }
-  types &= type_mask;
-
-  if (types & X_USER_XUID_ONLINE) {
-    *out_xuid = online_xuid;
-    return X_E_SUCCESS;
-  }
-  if (types & X_USER_XUID_OFFLINE) {
-    *out_xuid = offline_xuid;
-    return X_E_SUCCESS;
-  }
-  return X_E_NO_SUCH_USER;
-}
-
-// With no Live service, a user signed in to Live holds every Live privilege.
-inline constexpr bool IsLivePrivilegeGranted(uint32_t mask) {
-  return mask >= 0xD1 && mask <= 0xFF;
 }
 
 }  // namespace xam

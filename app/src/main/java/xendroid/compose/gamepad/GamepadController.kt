@@ -38,6 +38,39 @@ class GamepadController(appContext: Context) {
      *  [titleId]'s own when it has one (U06), else the shared one. */
     fun controlsFor(cfg: GamepadConfigDto, landscape: Boolean, titleId: String? = null): List<OnScreenControl> =
         cfg.layoutFor(titleId, landscape).applyTo(defaultLayout(landscape))
+
+    /** #173: returns [cfg] with a macro button's [comboCodes] / [customLabel] updated while preserving unknown fields. */
+    fun withMacro(
+        cfg: GamepadConfigDto,
+        id: ControlId,
+        landscape: Boolean,
+        comboCodes: List<Int>,
+        customLabel: String? = null,
+        visible: Boolean? = null,
+        titleId: String? = null,
+    ): GamepadConfigDto {
+        if (!id.isMacro) return cfg
+        val previous = cfg.layoutFor(titleId, landscape)
+        val updated = controlsFor(cfg, landscape, titleId).map { c ->
+            if (c.id == id && c is OnScreenControl.Button) {
+                val withCombo = c.withMacro(comboCodes, customLabel)
+                if (visible != null) withCombo.copy(visible = visible) else withCombo
+            } else {
+                c
+            }
+        }
+        return cfg.withLayout(titleId, landscape, updated.toDto().preserving(previous))
+    }
+
+    /** #173: persists a macro button's [comboCodes] / [customLabel] update directly to the layout store. */
+    suspend fun updateMacro(
+        id: ControlId,
+        landscape: Boolean,
+        comboCodes: List<Int>,
+        customLabel: String? = null,
+        visible: Boolean? = null,
+        titleId: String? = null,
+    ) = update { cfg -> withMacro(cfg, id, landscape, comboCodes, customLabel, visible, titleId) }
 }
 
 @Composable

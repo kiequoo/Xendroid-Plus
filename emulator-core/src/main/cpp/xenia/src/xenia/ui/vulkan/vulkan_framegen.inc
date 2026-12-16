@@ -180,6 +180,12 @@ bool VulkanPresenter::PrepareGeneratedFrame(VkCommandBuffer cmd,
         !(flow_format.optimalTilingFeatures & VK_FORMAT_FEATURE_STORAGE_IMAGE_BIT)) {
       runtime.frame_generation_error = 1; return false;
     }
+    if (runtime.frame_generation_engine.load() == 0 &&
+        !(float_format.optimalTilingFeatures &
+          VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT)) {
+      XELOGW("Win-FG: driver lacks linear filtering on VK_FORMAT_R32_SFLOAT; disabling Win-FG");
+      runtime.frame_generation_error = 1; return false;
+    }
     fg_context_ = std::make_shared<FrameGenContext>(vulkan_device_);
     fg_context_->kind = runtime.frame_generation_engine.load();
     fg_context_->epoch = runtime.configuration_epoch.load();

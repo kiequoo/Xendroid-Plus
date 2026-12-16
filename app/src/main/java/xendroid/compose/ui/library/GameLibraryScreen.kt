@@ -34,6 +34,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import xendroid.compose.ui.design.xdBackdrop
 import xendroid.compose.R
 import xendroid.compose.core.AllFilesAccess
 import xendroid.compose.data.Game
@@ -103,6 +104,8 @@ fun GameLibraryScreen(
     /** About asked for the setup assistant again: it opens at its first step, once ([onAssistantHandled]). */
     assistantRequested: Boolean = false,
     onAssistantHandled: () -> Unit = {},
+    /** The assistant was finished or skipped (the Xbox 360 dashboard takes over again then). */
+    onAssistantClosed: () -> Unit = {},
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
@@ -116,6 +119,7 @@ fun GameLibraryScreen(
     val coverRevision by viewModel.coverRevision.collectAsStateWithLifecycle()
     val collections by viewModel.collections.collectAsStateWithLifecycle()
     val activeProfile by viewModel.activeProfile.collectAsStateWithLifecycle()
+    val liveStats by viewModel.liveStats.collectAsStateWithLifecycle()
     val details by viewModel.details.collectAsStateWithLifecycle()
     val missing by viewModel.missing.collectAsStateWithLifecycle()
 
@@ -144,12 +148,12 @@ fun GameLibraryScreen(
     }
     // Lote 6: a missing game's file chosen in the browser: its folder joins the game folders.
     var findingFile by remember { mutableStateOf<xendroid.compose.data.MissingTitle?>(null) }
-    var allFilesGranted by remember { mutableStateOf(AllFilesAccess.isGranted()) }
-    // Not-yet-granted sends the user to Settings; the grant returns no result, so it is
-    // observed on the next ON_START.
+    var allFilesGranted by remember { mutableStateOf(AllFilesAccess.isGranted(context)) }
+    val runWithStorageAccess = rememberStorageAccessRunner { allFilesGranted = it }
+    // Not-yet-granted sends the user to Settings (or prompts runtime storage permissions on API 29);
+    // Settings grants return no result, so they are observed on the next ON_START.
     val startRealPathMode: () -> Unit = {
-        if (AllFilesAccess.isGranted()) showBrowser = true
-        else AllFilesAccess.requestAccess(context)
+        runWithStorageAccess { showBrowser = true }
     }
 
     // Re-scan on return to foreground to pick up games added while backgrounded. The
@@ -159,7 +163,7 @@ fun GameLibraryScreen(
         var firstStart = true
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_START) {
-                allFilesGranted = AllFilesAccess.isGranted()
+                allFilesGranted = AllFilesAccess.isGranted(context)
                 pinned = PinnedSettings.read(context)
                 if (firstStart) firstStart = false else viewModel.refresh()
             }
@@ -173,8 +177,7 @@ fun GameLibraryScreen(
     // Round 2: XenDroid/<Games>, /TU and /DLC made and added in one go (the folders screen and
     // the first-run assistant offer it).
     val createStandard: (() -> Unit)? = if (!AllFilesAccess.isSupported) null else ({
-        if (!AllFilesAccess.isGranted()) AllFilesAccess.requestAccess(context)
-        else {
+        runWithStorageAccess {
             val gamesName = context.getString(R.string.xd_fd_std_games)
             val made = xendroid.compose.data.StandardFolders.create(android.os.Environment.getExternalStorageDirectory(), gamesName)
             if (made == null) toast.show(context.getString(R.string.xd_fd_std_failed))
@@ -272,8 +275,7 @@ fun GameLibraryScreen(
             onChooseFolder = startRealPathMode,
             onCreateStandard = createStandard,
             onChangeFolder = { folder ->
-                if (AllFilesAccess.isGranted()) changingFolder = folder
-                else AllFilesAccess.requestAccess(context)
+                runWithStorageAccess { changingFolder = folder }
             },
             onRemoveFolder = { folder ->
                 val before = folders
@@ -288,6 +290,7 @@ fun GameLibraryScreen(
                 FirstRunStore.markDone(context)
                 assistantOpen = false
                 toast.show(context.getString(R.string.xd_fr_done))
+                onAssistantClosed()
             },
             folders = folders,
             gamesFound = found?.size,
@@ -304,8 +307,9 @@ fun GameLibraryScreen(
     if (loaded == null || loaded.games.isEmpty()) {
         LibraryEmpty(state, viewModel, allFilesGranted, startRealPathMode, missing, openFolders, onMenu = { menuOpen = true }) { missingOpen = true }
     } else {
-        val data = remember(loaded.games, favorites, activity, compat, collections, sort) {
-            LibraryData(loaded.games, favorites, activity, compat, collections, sort)
+        LaunchedEffect(loaded.games.size) { viewModel.refreshLiveStats() }
+        val data = remember(loaded.games, favorites, activity, compat, collections, sort, liveStats) {
+            LibraryData(loaded.games, favorites, activity, compat, collections, sort, liveStats)
         }
         val artOf: (Game) -> CoverArt = { game ->
             CoverArt(viewModel.iconFileOrFallback(game), !viewModel.hasCustomCover(game))
@@ -433,11 +437,11 @@ private fun LibraryEmpty(
         NoVulkanScreen(onQuit = { (context as? Activity)?.finish() })
         return
     }
-    val c = Xd.colors
     // The library's own menu (folders, assistant, updates) stays at hand while it is empty.
     XdSingleScreen(title = stringResource(R.string.lib_title), area = XdArea.GAMES, headIcon = XdIcons.grid, scroll = false,
         actions = { xendroid.compose.ui.design.XdIconButton(XdIcons.more, stringResource(R.string.lib_more), onMenu) }) {
-        Box(Modifier.fillMaxSize().background(c.bg), contentAlignment = Alignment.Center) {
+        val c = Xd.colors
+        Box(Modifier.fillMaxSize().xdBackdrop(c), contentAlignment = Alignment.Center) {
             Column(Modifier.widthIn(max = 520.dp).padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(14.dp)) {
                 val setFolder = stringResource(if (allFilesGranted) R.string.lib_set_folder else R.string.lib_grant_access)

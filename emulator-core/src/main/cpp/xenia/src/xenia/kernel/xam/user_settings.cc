@@ -11,6 +11,7 @@
 
 #include "third_party/fmt/include/fmt/format.h"
 #include "xenia/kernel/kernel_state.h"
+#include "xenia/kernel/util/base64.h"
 #include "xenia/kernel/util/shim_utils.h"
 
 namespace xe {
@@ -85,7 +86,7 @@ std::optional<UserSetting> UserSetting::GetDefaultSetting(uint32_t setting_id) {
 }
 
 void UserSetting::WriteToGuest(X_USER_PROFILE_SETTING* setting_ptr,
-                               uint32_t& extended_data_address) {
+                               uint32_t& extended_data_address) const {
   if (!setting_ptr) {
     return;
   }
@@ -134,6 +135,27 @@ std::vector<uint8_t> UserSetting::Serialize() const {
          extended_data_.size());
 
   return data;
+}
+
+std::optional<std::string> UserSetting::SerializeToBase64() const {
+  const auto setting_data = Serialize();
+  return util::Base64Encode(setting_data.data(), setting_data.size());
+}
+
+std::optional<UserSetting> UserSetting::DeserializeBase64(
+    const std::string base64) {
+  auto decoded = util::Base64Decode(base64);
+  if (!decoded || decoded->size() < sizeof(xam::X_XDBF_GPD_SETTING_HEADER)) {
+    return std::nullopt;
+  }
+
+  const std::span<const uint8_t> setting_data(*decoded);
+  xam::X_XDBF_GPD_SETTING_HEADER header = {};
+  memcpy(&header, setting_data.data(), sizeof(xam::X_XDBF_GPD_SETTING_HEADER));
+
+  const auto extended_data =
+      setting_data.subspan(sizeof(xam::X_XDBF_GPD_SETTING_HEADER));
+  return xam::UserSetting(&header, extended_data);
 }
 
 }  // namespace xam

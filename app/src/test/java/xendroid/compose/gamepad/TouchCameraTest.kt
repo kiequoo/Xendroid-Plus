@@ -56,4 +56,12 @@ class TouchCameraTest {
         assertEquals(2.4f, TouchCamera.fullSpeed(1.2f, 0.1f), 1e-6f)
         assertEquals(1.2f, TouchCamera.fullSpeed(1.2f, Float.NaN), 1e-6f)
     }
+
+    @Test fun dynamicSpeedUpdateTakesEffectImmediately() {
+        val cam = TouchCamera(fullSpeedPxPerMs = 2f, smoothing = 1f)
+        assertTrue(cam.down(1, 0f, 0f, 0))
+        assertEquals(0.5f, cam.move(1, 10f, 0f, 10)!!.x, 1e-6f)
+        cam.updateSpeed(1f)
+        assertEquals(1.0f, cam.move(1, 20f, 0f, 20)!!.x, 1e-6f)
+    }
 }

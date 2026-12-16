@@ -1,0 +1,152 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Settings titles & descriptions for v0.5.2 Network & Live CVars -->
+    <string name="st_t_network_systemlink_mode">System Link transport mode</string>
+    <string name="st_d_network_systemlink_mode">Auto picks P2P or LAN/relay automatically; LAN uses Wi-Fi/Hotspot/VPN; P2P uses direct ICE hole punching; Relay forces a custom XDR1 server.</string>
+    <string name="st_t_network_systemlink_upnp">UPnP port mapping (System Link)</string>
+    <string name="st_d_network_systemlink_upnp">Attempts automatic UPnP IGD port forwarding on your router when System Link P2P starts.</string>
+    <string name="st_t_network_systemlink_port_offset">Port offset (same-NAT)</string>
+    <string name="st_d_network_systemlink_port_offset">Shifts host UDP/TCP ports (0–2000) so two devices behind the same router or NAT do not collide.</string>
+    <string name="st_t_network_systemlink_signaling_url">P2P signaling server URL</string>
+    <string name="st_d_network_systemlink_signaling_url">Optional Cloudflare Worker HTTPS URL for exchanging System Link P2P invites via a 6-character room code.</string>
+    <string name="st_t_network_systemlink_stun_server">STUN server (P2P NAT probe)</string>
+    <string name="st_d_network_systemlink_stun_server">STUN server (host:port) used for ICE candidate gathering and NAT detection.</string>
+
+    <string name="st_t_live_network_mode">Online network mode</string>
+    <string name="st_d_live_network_mode">0 = Offline, 1 = System Link, 2 = Xbox Live (Netplay via Xenia-WebServices).</string>
+    <string name="st_t_live_api_address">Xbox Live API server</string>
+    <string name="st_d_live_api_address">Xbox Live (Netplay) REST backend URL. Default uses the public Xenia-WebServices server over HTTPS.</string>
+    <string name="st_t_live_api_list">Saved API servers list</string>
+    <string name="st_d_live_api_list">Comma-separated list of Xbox Live API server URLs for quick selection.</string>
+    <string name="st_t_live_upnp">UPnP port forwarding (Xbox Live)</string>
+    <string name="st_d_live_upnp">Attempts automatic UPnP IGD port forwarding for Xbox Live (Netplay) sessions.</string>
+    <string name="st_t_live_xhttp">Enable XHTTP</string>
+    <string name="st_d_live_xhttp">Enables XHTTP endpoints for titles that use Xbox HTTP requests.</string>
+    <string name="st_t_live_log_mask_ips">Mask peer IPs in logs</string>
+    <string name="st_d_live_log_mask_ips">Hides peer IP addresses when writing emulator log files.</string>
+    <string name="st_t_live_bind_interface">Bind tunnel/VPN interface</string>
+    <string name="st_d_live_bind_interface">Binds Xbox Live sockets to a specific tunnel or VPN interface (e.g. XLink Kai).</string>
+    <string name="st_t_live_xstorage_backend">XStorage backend content</string>
+    <string name="st_d_live_xstorage_backend">Fetches XStorage title content from the Netplay server with local fallback.</string>
+    <string name="st_t_live_xstorage_user_data_backend">XStorage backend user data</string>
+    <string name="st_d_live_xstorage_user_data_backend">Stores XStorage user data on the Netplay backend instead of local storage only.</string>
+
+    <!-- Multiplayer Hub -->
+    <string name="mp_hub_title">Multiplayer</string>
+    <string name="mp_hub_subtitle">Xbox Live (Netplay), Direct P2P System Link, LAN &amp; Lobby Browser</string>
+    <string name="mp_tab_live">Xbox Live</string>
+    <string name="mp_tab_p2p">System Link P2P</string>
+    <string name="mp_tab_lobbies">Open Lobbies</string>
+    <string name="mp_tab_lan">LAN / Hotspot</string>
+    <string name="mp_tab_diagnostics">NAT &amp; Guard</string>
+
+    <string name="mp_live_card">Xbox Live (Netplay)</string>
+    <string name="mp_live_desc">Connects to Xenia-WebServices for Xbox Live matchmaking, leaderboards, and online lobbies.</string>
+    <string name="mp_live_enable">Enable Xbox Live (Netplay)</string>
+    <string name="mp_live_enable_sub">Sets Live|network_mode = 2 and Kernel|network_enabled = true.</string>
+    <string name="mp_live_public_preset">Use Public Server (Xenia-WebServices)</string>
+    <string name="mp_live_api_label">API Server URL</string>
+    <string name="mp_live_http_warning">Unencrypted HTTP URL configured. Prefer HTTPS unless connecting to a trusted local or community server.</string>
+    <string name="mp_live_upnp">UPnP Port Forwarding</string>
+    <string name="mp_live_upnp_sub">Maps guest ports automatically on compatible routers.</string>
+    <string name="mp_live_xhttp">Enable XHTTP</string>
+    <string name="mp_live_xhttp_sub">Needed by some titles for in-game news, playlists, or tuning data.</string>
+    <string name="mp_live_port_offset">Port Offset (0–2000)</string>
+    <string name="mp_live_port_offset_sub">Avoids port conflicts when two players share the same router.</string>
+    <string name="mp_live_test_btn">Test Connection</string>
+    <string name="mp_live_testing">Testing connection…</string>
+    <string name="mp_live_test_ok">Connected · Public IP %1$s (%2$d ms)</string>
+    <string name="mp_live_test_err">Connection failed (%1$s)</string>
+    <string name="mp_live_save_server">Save to List</string>
+    <string name="mp_live_remove_server">Remove Selected</string>
+
+    <string name="mp_p2p_card">System Link P2P (Zero-Relay)</string>
+    <string name="mp_p2p_desc">Direct peer-to-peer ICE/STUN UDP tunnel on 10.251.0.0/24 without a game-packet relay server.</string>
+    <string name="mp_p2p_enable">Enable System Link P2P</string>
+    <string name="mp_p2p_enable_sub">Turns on Network|systemlink and direct P2P hole punching.</string>
+    <string name="mp_p2p_generate_offer">Generate P2P Code</string>
+    <string name="mp_p2p_paste_code">Paste Friend Code</string>
+    <string name="mp_p2p_connect">Connect P2P</string>
+    <string name="mp_p2p_copy_link">Copy Deep-Link</string>
+    <string name="mp_p2p_code_label">Invite / Answer Token (XDP2O: or XDP2A:)</string>
+    <string name="mp_p2p_code_hint">Paste XDP2O:... or XDP2A:... or xendroid://join?...</string>
+    <string name="mp_p2p_worker_card">Room Code Signaling (Optional Worker)</string>
+    <string name="mp_p2p_worker_url_label">Cloudflare Worker URL (HTTPS)</string>
+    <string name="mp_p2p_worker_url_hint">https://xendroid-p2p-signaling.your-name.workers.dev</string>
+    <string name="mp_p2p_worker_create">Create Worker Room</string>
+    <string name="mp_p2p_worker_join">Join Worker Room</string>
+    <string name="mp_p2p_worker_missing_url">Set a Cloudflare Worker URL first, or use direct P2P code copy/paste below.</string>
+    <string name="mp_p2p_worker_room_ready">Worker room %1$s active (%2$s)</string>
+    <string name="mp_p2p_worker_err">Signaling failed: %1$s</string>
+    <string name="mp_p2p_offer_ready">P2P Offer ready. Share it with your friend, then paste their XDP2A: answer.</string>
+    <string name="mp_p2p_answer_ready">P2P Answer generated! Send it back to the host, or launch the game now.</string>
+    <string name="mp_p2p_connected_ok">Remote P2P signal applied!</string>
+    <string name="mp_p2p_invalid_token">Enter a valid XDP2O:, XDP2A:, or xendroid://join link.</string>
+    <string name="mp_p2p_status_title">Live P2P &amp; Netplay Status</string>
+    <string name="mp_p2p_status_idle">No active game session. Generated P2P invites can still be staged for launch.</string>
+    <string name="mp_p2p_generate_host">Generate P2P Code (Launch Host)</string>
+    <string name="mp_p2p_preview_offer">Preview ICE Code</string>
+    <string name="mp_p2p_preview_note">ICE test invite ready. For an active match, generate inside the running game.</string>
+    <string name="mp_p2p_generating">Gathering ICE candidates…</string>
+    <string name="mp_p2p_select_game">Target Game</string>
+    <string name="mp_p2p_share_code">Share</string>
+    <string name="mp_p2p_copy_code">Copy Code</string>
+    <string name="mp_p2p_answer_generated_label">Answer Ready for Host (XDP2A:)</string>
+    <string name="mp_p2p_worker_leave">Leave Room</string>
+    <string name="mp_p2p_worker_auto_active">Auto Worker %1$s active · %2$d peers</string>
+    <string name="mp_p2p_peers_count">Peers (%1$d)</string>
+    <string name="mp_p2p_disconnect_peer">Disconnect</string>
+    <string name="mp_p2p_reset">Reset P2P</string>
+    <string name="mp_p2p_no_peers">No remote P2P peers connected yet.</string>
+
+    <string name="mp_lobbies_card">Open Lobbies (Xenia-WebServices)</string>
+    <string name="mp_lobbies_refresh">Refresh Lobbies</string>
+    <string name="mp_lobbies_loading">Loading active sessions…</string>
+    <string name="mp_lobbies_empty">No active online sessions found on this server right now.</string>
+    <string name="mp_lobbies_offline">Could not reach the server (%1$s). Check internet or server URL.</string>
+    <string name="mp_lobbies_players">%1$d/%2$d players</string>
+    <string name="mp_lobbies_host">Host: %1$s</string>
+    <string name="mp_lobbies_meta">Title %1$s · Media %2$s · v%3$s</string>
+    <string name="mp_lobbies_join_play">Join &amp; Play</string>
+    <string name="mp_lobbies_not_installed">Not in library</string>
+    <string name="mp_lobbies_cta_count" formatted="false">%d open lobbies · View Lobbies</string>
+
+    <string name="mp_lan_hotspot_card">Local Network, Hotspot &amp; VPN</string>
+    <string name="mp_lan_hotspot_desc">Zero-config LAN play over Wi-Fi, Android Wi-Fi Hotspot (tethering), Ethernet, or VPN peers.</string>
+    <string name="mp_lan_detected_addrs">Detected Local Addresses</string>
+    <string name="mp_lan_no_addrs">No active Wi-Fi, Hotspot, Ethernet, or VPN interface detected.</string>
+    <string name="mp_relay_advanced_toggle">Advanced: Custom XDR1 Relay (Fallback)</string>
+
+    <string name="mp_nat_card">Network &amp; NAT Probe</string>
+    <string name="mp_nat_desc">Probes dual STUN servers and UPnP IGD off the UI thread to predict P2P and Netplay reachability.</string>
+    <string name="mp_nat_test_btn">Test Network &amp; NAT</string>
+    <string name="mp_nat_testing">Probing STUN &amp; UPnP…</string>
+    <string name="mp_nat_open">Open NAT (UPnP active)</string>
+    <string name="mp_nat_moderate">Moderate NAT (Cone — UDP hole punching supported)</string>
+    <string name="mp_nat_strict">Strict NAT / Symmetric CGNAT (IPv6 P2P or custom relay recommended)</string>
+    <string name="mp_nat_blocked">Blocked / Offline (STUN unreachable)</string>
+    <string name="mp_nat_ipv6_ok">IPv6 P2P reachable (%1$s)</string>
+    <string name="mp_nat_ipv6_no">IPv6 P2P unavailable (IPv4 only)</string>
+    <string name="mp_nat_rtt">RTT: %1$d ms</string>
+    <string name="mp_nat_upnp_ok">UPnP IGD available (%1$s)</string>
+    <string name="mp_nat_upnp_double">UPnP IGD behind Double NAT (%1$s)</string>
+    <string name="mp_nat_upnp_none">UPnP IGD unavailable (%1$s)</string>
+    <string name="mp_settings_summary">Current mode: %1$s</string>
+
+    <string name="mp_guard_card">Compatibility &amp; Desync Guard</string>
+    <string name="mp_guard_desc">Checks patches, plugins, Media ID, and Title Update alignment before joining a multiplayer match.</string>
+    <string name="mp_guard_select_game">Select a game to inspect</string>
+    <string name="mp_guard_ok">Ready for multiplayer: no desync-prone patches or plugins enabled.</string>
+    <string name="mp_guard_patch_warn">Active patches (%1$s) may cause physics/FPS desync or disconnects in multiplayer.</string>
+    <string name="mp_guard_plugin_warn">Plugins are enabled (%1$d active), which can desync or trigger anti-cheat.</string>
+    <string name="mp_guard_tu_info">Installed TU: %1$s · Media ID: %2$s</string>
+    <string name="mp_guard_tu_none">No Title Update installed · Media ID: %1$s</string>
+    <string name="mp_guard_tu_disabled">Title Updates are disabled in Kernel|apply_title_update.</string>
+
+    <string name="mp_deeplink_title">Multiplayer Invite Received</string>
+    <string name="mp_deeplink_confirm">Join &amp; Configure</string>
+    <string name="mp_deeplink_forwarded">P2P answer forwarded to the running game.</string>
+    <string name="mp_settings_open_hub">Open Full Multiplayer Hub</string>
+    <string name="mp_settings_open_hub_sub">Lobby browser, zero-relay P2P invites, NAT test &amp; desync guard.</string>
+    <string name="mp_live_badge_cd">%1$d open lobbies</string>
+</resources>

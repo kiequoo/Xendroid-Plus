@@ -5026,27 +5026,42 @@ bool VulkanRenderTargetCache::Resolve(
               inpass_refuse_format_, inpass_refuse_endian_,
               inpass_refuse_bounds_, inpass_refuse_hazard_);
           {
-            char fmt_line[256];
+            char fmt_line[256] = {};
             int fmt_len = 0;
             for (uint32_t fi = 0; fi < 16; ++fi) {
               if (!inpass_format_hist_[fi]) {
                 continue;
               }
-              fmt_len += std::snprintf(fmt_line + fmt_len,
-                                       sizeof(fmt_line) - fmt_len, "%u=%llu ",
-                                       fi,
-                                       (unsigned long long)inpass_format_hist_[fi]);
+              const int avail =
+                  static_cast<int>(sizeof(fmt_line)) - 1 - fmt_len;
+              if (avail <= 0) {
+                break;
+              }
+              const int n = std::snprintf(
+                  fmt_line + fmt_len, static_cast<size_t>(avail + 1), "%u=%llu ",
+                  fi, (unsigned long long)inpass_format_hist_[fi]);
+              if (n > 0) {
+                fmt_len += std::min(n, avail);
+              }
             }
             XELOGI("VkInPassFmt: {}", fmt_line);
           }
           {
-            char rej_line[512];
+            char rej_line[512] = {};
             int rej_len = 0;
             for (uint32_t ri = 0; ri < inpass_reject_reason_count_; ++ri) {
-              rej_len += std::snprintf(
-                  rej_line + rej_len, sizeof(rej_line) - rej_len,
-                  "%s=%llu ", inpass_reject_reasons_[ri],
+              const int avail =
+                  static_cast<int>(sizeof(rej_line)) - 1 - rej_len;
+              if (avail <= 0) {
+                break;
+              }
+              const int n = std::snprintf(
+                  rej_line + rej_len, static_cast<size_t>(avail + 1), "%s=%llu ",
+                  inpass_reject_reasons_[ri],
                   (unsigned long long)inpass_reject_counts_[ri]);
+              if (n > 0) {
+                rej_len += std::min(n, avail);
+              }
             }
             XELOGI("VkInPassReject: {}", rej_line);
           }

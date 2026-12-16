@@ -117,13 +117,20 @@ class ProfileManagerViewModel(
         }
     }
 
-    /** [activate]: the new profile also becomes P1 (the first-run assistant). */
-    fun create(gamertag: String, language: Int, country: Int, avatarUri: Uri?, activate: Boolean = false) = viewModelScope.launch {
+    /**
+     * [activate]: the new profile also becomes P1 (the first-run assistant). [onCreated] is told the new profile's id once it
+     * exists (for what can only be kept under an id, such as its 3D avatar).
+     */
+    fun create(
+        gamertag: String, language: Int, country: Int, avatarUri: Uri?, activate: Boolean = false,
+        onCreated: ((xuid: String) -> Unit)? = null,
+    ) = viewModelScope.launch {
         if (!Gamertag.isValid(gamertag)) {
             _opState.value = OpState.Failed(appContext.getString(R.string.pf_bad_gamertag))
             return@launch
         }
         _opState.value = OpState.Busy(appContext.getString(R.string.pf_creating))
+        var created: String? = null
         _opState.value = withContext(Dispatchers.IO) {
             try {
                 // An unusable image fails here, before any profile file exists.
@@ -134,6 +141,7 @@ class ProfileManagerViewModel(
                     val xuid = emu.create_profile(
                         ContentPaths.contentRoot().absolutePath, gamertag, language, country)
                         ?: return@withContext OpState.Failed(appContext.getString(R.string.pf_create_failed_short))
+                    created = xuid
                     val avatarError = tiles?.let { runCatching { writeAvatar(xuid, it) }.exceptionOrNull() }
                     if (activate) writeActiveXuid(xuid.uppercase())
                     if (avatarError == null) OpState.Done(appContext.getString(R.string.pf_created, gamertag))
@@ -145,6 +153,7 @@ class ProfileManagerViewModel(
             }
         }
         refresh()
+        created?.let { onCreated?.invoke(it) }
     }
 
     fun rename(xuid: String, gamertag: String, language: Int, country: Int, avatarUri: Uri?) =

@@ -44,6 +44,7 @@ import xendroid.compose.ui.design.Xd
 import xendroid.compose.ui.design.XdHint
 import xendroid.compose.ui.design.XdIcons
 import xendroid.compose.ui.design.XdText
+import xendroid.compose.ui.design.xdRound
 
 /**
  * Lote 7: the frame of the panels the game itself asks for (a message, a text, another disc)
@@ -78,7 +79,7 @@ fun GuestPanelFrame(
         // A phone in landscape (about 410 dp high) is compact: the keyboard's five rows must fit.
         val compact = maxHeight < 480.dp
         val outer = if (compact) 8.dp else 24.dp
-        val shape = RoundedCornerShape(20.dp)
+        val shape = xdRound(20.dp)
         Column(
             Modifier
                 .padding(outer)
@@ -107,7 +108,7 @@ fun GuestPanelFrame(
 private fun From(gameName: String?, art: Any?, what: String) {
     val c = Xd.colors
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        val shape = RoundedCornerShape(5.dp)
+        val shape = xdRound(5.dp)
         if (art != null) AsyncImage(art, null, Modifier.width(24.dp).aspectRatio(0.75f).clip(shape), contentScale = ContentScale.Crop)
         else Box(Modifier.size(24.dp).clip(shape).background(c.s3), contentAlignment = Alignment.Center) {
             Icon(XdIcons.gamepad, null, Modifier.size(15.dp), tint = c.fg3)

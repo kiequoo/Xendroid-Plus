@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="mp_title">Multiplayer (System Link)</string>
+    <string name="mp_subtitle">Jogue títulos de Xbox 360 em System Link via Wi-Fi, VPN ou relay UDP online por código de sala.</string>
+    <string name="mp_enable_title">Ativar System Link</string>
+    <string name="mp_enable_desc">Habilita a rede System Link ao iniciar um jogo.</string>
+    <string name="mp_mode_relay">Sala Online (Relay)</string>
+    <string name="mp_mode_lan">LAN / VPN</string>
+    <string name="mp_relay_card">Servidor Relay Online</string>
+    <string name="mp_relay_server_label">Servidor relay (host:porta)</string>
+    <string name="mp_relay_server_hint">relay.example.com:30740</string>
+    <string name="mp_test_ping">Testar Ping</string>
+    <string name="mp_testing_ping">Testando…</string>
+    <string name="mp_ping_ok">Relay acessível: %1$d ms</string>
+    <string name="mp_ping_err">Falha no ping: %1$s</string>
+    <string name="mp_ping_invalid">Informe um endereço de relay válido (host ou host:porta) primeiro.</string>
+    <string name="mp_room_card">Sala</string>
+    <string name="mp_room_label">Código da sala (1–8 letras/números)</string>
+    <string name="mp_room_hint">HALO3</string>
+    <string name="mp_create_room">Criar Sala</string>
+    <string name="mp_join_room">Entrar por Código</string>
+    <string name="mp_copy_invite">Copiar Convite</string>
+    <string name="mp_invite_copied">Convite copiado para a área de transferência</string>
+    <string name="mp_room_created">Sala %1$s criada</string>
+    <string name="mp_room_joined">Entrou na sala %1$s</string>
+    <string name="mp_room_missing">Digite um código de sala primeiro.</string>
+    <string name="mp_relay_note">Todos na mesma sala do mesmo servidor relay aparecem na mesma LAN virtual (10.250.0.0/24). Abra o jogo e escolha System Link.</string>
+    <string name="mp_lan_card">Peers LAN e VPN</string>
+    <string name="mp_lan_peers_label">Outros consoles (IPs da VPN)</string>
+    <string name="mp_lan_peers_hint">100.64.0.2, 10.147.17.5</string>
+    <string name="mp_lan_note">Aparelhos no mesmo Wi-Fi se encontram automaticamente. Informe endereços IPv4 separados por vírgula apenas para VPNs (ZeroTier, Tailscale) ou outras sub-redes.</string>
+</resources>

@@ -31,6 +31,7 @@ object SampleMenu {
             InGameAction.LSFG to MenuValue(on = false, enabled = false),
             InGameAction.FPS_LIMIT to MenuValue(options = listOf("Sem limite", "30", "45", "60", "90", "120"), selected = 1, own = true,
                 note = "Próxima abertura: global 60 FPS · jogo 30 FPS"),
+            InGameAction.SMART_30FPS_LOCK to MenuValue(on = false, text = "Pula apresentações extras mantendo relógio e áudio a 100%"),
             InGameAction.REFRESH_RATE to MenuValue(text = "Automático", note = "Hz da tela · pedido Automático · efetivo 120 Hz"),
             InGameAction.SUSTAINED_PERFORMANCE to MenuValue(on = false),
             InGameAction.PERFORMANCE_HINTS to MenuValue(on = false, text = "ADPF do apresentador · Desligado"),

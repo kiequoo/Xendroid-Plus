@@ -6,6 +6,9 @@
  * Released under the BSD license - see LICENSE in the root for more details. *
  ******************************************************************************
  */
+#include <algorithm>
+#include <cctype>
+
 #include "xenia/patcher/plugin_loader.h"
 #include "xenia/base/logging.h"
 #include "xenia/config.h"
@@ -55,11 +58,44 @@ void PluginLoader::LoadConfigs() {
   XELOGI("Plugins: Loaded plugins for {} titles", dir_files.size());
 }
 
-void PluginLoader::LoadTitleConfig(const uint32_t title_id) {
-  const std::filesystem::path title_plugins_config =
-      plugins_root_ / fmt::format("{:08X}", title_id) / "plugins.toml";
+std::filesystem::path PluginLoader::ResolveTitleDir(
+    const uint32_t title_id) const {
+  const std::string expected_name = fmt::format("{:08X}", title_id);
+  const std::filesystem::path exact_path = plugins_root_ / expected_name;
 
-  if (!std::filesystem::exists(title_plugins_config)) {
+  std::error_code ec;
+  if (std::filesystem::exists(exact_path, ec)) {
+    return exact_path;
+  }
+
+  for (const auto& dir_entry :
+       std::filesystem::directory_iterator(plugins_root_, ec)) {
+    if (ec) {
+      break;
+    }
+    std::error_code entry_ec;
+    if (!dir_entry.is_directory(entry_ec)) {
+      continue;
+    }
+    const std::string entry_name = dir_entry.path().filename().string();
+    if (entry_name.size() == expected_name.size() &&
+        std::equal(entry_name.begin(), entry_name.end(), expected_name.begin(),
+                   [](unsigned char a, unsigned char b) {
+                     return std::tolower(a) == std::tolower(b);
+                   })) {
+      return dir_entry.path();
+    }
+  }
+
+  return exact_path;
+}
+
+void PluginLoader::LoadTitleConfig(const uint32_t title_id) {
+  const std::filesystem::path title_dir = ResolveTitleDir(title_id);
+  const std::filesystem::path title_plugins_config = title_dir / "plugins.toml";
+
+  std::error_code ec;
+  if (!std::filesystem::exists(title_plugins_config, ec)) {
     return;
   }
 
@@ -72,11 +108,13 @@ void PluginLoader::LoadTitleConfig(const uint32_t title_id) {
     return;
   }
 
-  const std::string title_name =
-      plugins_config.get_as<std::string>("title_name")->get();
+  const auto title_name_node = plugins_config.get_as<std::string>("title_name");
+  const std::string title_name = title_name_node ? title_name_node->get() : "";
 
+  const auto plugin_title_id_node =
+      plugins_config.get_as<std::string>("title_id");
   const std::string plugin_title_id =
-      plugins_config.get_as<std::string>("title_id")->get();
+      plugin_title_id_node ? plugin_title_id_node->get() : "";
 
   if (!plugins_config.contains("plugin")) {
     XELOGE("Plugins: Cannot find [[plugin]] table in {}", title_plugins_config);
@@ -88,35 +126,71 @@ void PluginLoader::LoadTitleConfig(const uint32_t title_id) {
     return;
   }
 
+  auto has_path_traversal = [](const std::string& path) {
+    size_t start = 0;
+    while (start <= path.size()) {
+      size_t end = path.find('/', start);
+      if (end == std::string::npos) {
+        end = path.size();
+      }
+      if (path.substr(start, end - start) == "..") {
+        return true;
+      }
+      start = end + 1;
+    }
+    return false;
+  };
+
   for (const auto& plugin_entry : *plugin_array) {
     PluginInfoEntry entry;
 
     if (!plugin_entry.is_table()) {
-      return;
+      continue;
     }
+    const auto* table = plugin_entry.as_table();
     entry.title_id =
-        xe::string_util::from_string<uint32_t>(plugin_title_id, true);
+        plugin_title_id.empty()
+            ? title_id
+            : xe::string_util::from_string<uint32_t>(plugin_title_id, true);
+    entry.is_enabled = false;
 
-    if (plugin_entry.as_table()->contains("name")) {
-      entry.name = plugin_entry.as_table()->get_as<std::string>("name")->get();
+    if (const auto* name_node = table->get_as<std::string>("name")) {
+      entry.name = name_node->get();
     }
-    if (plugin_entry.as_table()->contains("file")) {
-      entry.file = xe::string_util::trim(
-          plugin_entry.as_table()->get_as<std::string>("file")->get());
+    if (const auto* file_node = table->get_as<std::string>("file")) {
+      entry.file = xe::string_util::trim(file_node->get());
+      std::replace(entry.file.begin(), entry.file.end(), '\\', '/');
     }
-    if (plugin_entry.as_table()->contains("desc")) {
-      entry.desc = plugin_entry.as_table()->get_as<std::string>("desc")->get();
+    if (const auto* desc_node = table->get_as<std::string>("desc")) {
+      entry.desc = desc_node->get();
     }
-    if (plugin_entry.as_table()->contains("is_enabled")) {
-      entry.is_enabled =
-          plugin_entry.as_table()->get_as<bool>("is_enabled")->get();
+    if (const auto* enabled_node = table->get_as<bool>("is_enabled")) {
+      entry.is_enabled = enabled_node->get();
     }
 
-    entry.hashes = GetHashes(plugin_entry.as_table()->get("hash"));
+    if (entry.file.empty() || has_path_traversal(entry.file)) {
+      XELOGW("Plugins: Skipping plugin '{}' with invalid file path '{}'",
+             entry.name, entry.file);
+      continue;
+    }
 
-    if (!plugin_entry.as_table()->contains("hash") || entry.hashes.empty()) {
+    entry.hashes.clear();
+    entry.any_hash = false;
+    if (const auto* hash_node = table->get("hash")) {
+      if (const auto* s = hash_node->as_string();
+          s && xe::string_util::trim(s->get()) == "*") {
+        entry.any_hash = true;
+      } else {
+        entry.hashes = GetHashes(hash_node);
+      }
+    } else {
+      // UI-imported .xex plugins may omit hash when the module hash is unknown.
+      entry.any_hash = true;
+    }
+
+    if (!entry.any_hash && entry.hashes.empty()) {
       const std::string file =
-          fmt::format("plugins\\{:08X}\\plugins.toml", title_id);
+          fmt::format("plugins/{:08X}/plugins.toml", title_id);
 
       XELOGE("Hash error! skipping plugin {} in: {}", entry.name, file);
       continue;
@@ -135,7 +209,11 @@ std::vector<uint64_t> PluginLoader::GetHashes(
   }
 
   if (toml_entry->is_value()) {
-    const std::string hash = toml_entry->as_string()->get();
+    const auto* str = toml_entry->as_string();
+    if (!str) {
+      return hashes;
+    }
+    const std::string hash = str->get();
 
     if (hash.empty()) {
       return hashes;
@@ -146,12 +224,13 @@ std::vector<uint64_t> PluginLoader::GetHashes(
 
   if (toml_entry->is_array()) {
     for (const auto& hash_entry : *toml_entry->as_array()) {
-      if (hash_entry.as_string()->get().empty()) {
+      const auto* str = hash_entry.as_string();
+      if (!str || str->get().empty()) {
         continue;
       }
 
-      hashes.push_back(xe::string_util::from_string<uint64_t>(
-          hash_entry.as_string()->get(), true));
+      hashes.push_back(
+          xe::string_util::from_string<uint64_t>(str->get(), true));
     }
   }
   return hashes;
@@ -162,7 +241,8 @@ bool PluginLoader::IsAnyPluginForTitleAvailable(
   const auto result = std::find_if(
       plugin_configs_.cbegin(), plugin_configs_.cend(),
       [title_id, module_hash](const PluginInfoEntry& entry) {
-        const auto hash_exists =
+        const bool hash_exists =
+            entry.any_hash ||
             std::find(entry.hashes.cbegin(), entry.hashes.cend(),
                       module_hash) != entry.hashes.cend();
 
@@ -179,7 +259,8 @@ void PluginLoader::LoadTitlePlugins(const uint32_t title_id,
   std::copy_if(plugin_configs_.cbegin(), plugin_configs_.cend(),
                std::back_inserter(title_plugins),
                [title_id, module_hash](const PluginInfoEntry& entry) {
-                 const auto hash_exists =
+                 const bool hash_exists =
+                     entry.any_hash ||
                      std::find(entry.hashes.cbegin(), entry.hashes.cend(),
                                module_hash) != entry.hashes.cend();
                  return entry.is_enabled && entry.title_id == title_id &&
@@ -190,7 +271,11 @@ void PluginLoader::LoadTitlePlugins(const uint32_t title_id,
     return;
   }
 
-  CreatePluginDevice(title_id);
+  if (!CreatePluginDevice(title_id)) {
+    XELOGE("Plugins: Failed to create plugin device for title {:08X}",
+           title_id);
+    return;
+  }
 
   for (const auto& entry : title_plugins) {
     kernel::object_ref<kernel::XHostThread> plugin_thread =
@@ -232,28 +317,28 @@ void PluginLoader::LoadTitlePlugin(const PluginInfoEntry& entry) {
   XELOGI("Plugin Loader: {} Plugin successfully loaded!", entry.name);
 }
 
-void PluginLoader::CreatePluginDevice(const uint32_t title_id) {
+bool PluginLoader::CreatePluginDevice(const uint32_t title_id) {
   constexpr std::string_view mount_plugins = "\\Device\\Plugins";
 
-  const std::filesystem::path plugins_host_path =
-      plugins_root_ / fmt::format("{:08X}", title_id);
+  const std::filesystem::path plugins_host_path = ResolveTitleDir(title_id);
 
   kernel_state_->file_system()->RegisterSymbolicLink("plugins:", mount_plugins);
   auto device_plugins = std::make_unique<xe::vfs::HostPathDevice>(
       mount_plugins, plugins_host_path, false);
 
   if (!device_plugins->Initialize()) {
-    xe::FatalError("Unable to mount {}; file not found or corrupt.");
-    return;
+    XELOGE("Plugins: Unable to mount {}; file not found or corrupt.",
+           plugins_host_path);
+    return false;
   }
 
   if (!kernel_state_->file_system()->RegisterDevice(
           std::move(device_plugins))) {
-    xe::FatalError("Unable to register {}.");
-    return;
+    XELOGE("Plugins: Unable to register {}.", mount_plugins);
+    return false;
   }
 
-  return;
+  return true;
 }
 
 }  // namespace patcher

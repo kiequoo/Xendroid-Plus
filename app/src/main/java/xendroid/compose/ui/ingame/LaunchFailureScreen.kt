@@ -1,5 +1,6 @@
 package xendroid.compose.ui.ingame
 
+import android.text.format.Formatter
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -30,6 +31,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import java.io.File
@@ -45,6 +47,7 @@ import xendroid.compose.ui.design.XdHint
 import xendroid.compose.ui.design.XdIcons
 import xendroid.compose.ui.design.XdText
 import xendroid.compose.ui.design.rememberCoverColors
+import xendroid.compose.ui.design.xdRound
 
 /** Why the game did not start (batch 2), in the shown language, with the log lines around it. */
 data class LaunchFailure(val message: String, val kind: Kind, val log: List<String> = emptyList()) {
@@ -76,6 +79,8 @@ fun LaunchFailureScreen(
     onShareLogs: () -> Unit,
     modifier: Modifier = Modifier,
     onRetrySystemDriver: (() -> Unit)? = null,
+    shaderCacheBytes: Long = 0L,
+    onClearShaderCacheAndRetry: (() -> Unit)? = null,
 ) {
     BackHandler(onBack = onBack)
     val colors = rememberCoverColors(art)
@@ -87,7 +92,7 @@ fun LaunchFailureScreen(
             Column(
                 Modifier.align(Alignment.Center).windowInsetsPadding(WindowInsets.safeDrawing).widthIn(max = 680.dp).fillMaxWidth()
                     .verticalScroll(rememberScrollState()).padding(20.dp)
-                    .clip(RoundedCornerShape(20.dp)).background(c.solid(c.sheet)).padding(22.dp),
+                    .clip(xdRound(20.dp)).background(c.solid(c.sheet)).padding(22.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -100,13 +105,25 @@ fun LaunchFailureScreen(
                 }
                 Text(failure.message, style = XdText.body, color = c.fg2)
                 if (failure.log.isNotEmpty()) Text(failure.log.joinToString("\n"), style = XdText.monoSm, color = Color(0xFFD7E2DB),
-                    modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Color(0xFF0A0E0C)).padding(14.dp))
+                    modifier = Modifier.fillMaxWidth().clip(xdRound(12.dp)).background(Color(0xFF0A0E0C)).padding(14.dp))
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     val driver = onRetrySystemDriver?.takeIf { failure.kind == LaunchFailure.Kind.DRIVER }
                     if (driver != null) XdButton(stringResource(R.string.xd_fail_system_driver), driver, kind = XdButtonKind.PRIMARY,
                         icon = XdIcons.chip, modifier = Modifier.focusRequester(first))
                     XdButton(stringResource(R.string.host_try_again), onRetry, kind = if (driver == null) XdButtonKind.PRIMARY else XdButtonKind.SECONDARY,
                         icon = XdIcons.refresh, modifier = if (driver == null) Modifier.focusRequester(first) else Modifier)
+                    val clearCache = onClearShaderCacheAndRetry?.takeIf {
+                        shouldShowClearShaderCache(failure.kind, shaderCacheBytes, hasAction = true)
+                    }
+                    if (clearCache != null) {
+                        val sizeText = Formatter.formatShortFileSize(LocalContext.current, shaderCacheBytes)
+                        XdButton(
+                            stringResource(R.string.xd_fail_clear_shader_cache, sizeText),
+                            clearCache,
+                            kind = XdButtonKind.SECONDARY,
+                            icon = XdIcons.reset,
+                        )
+                    }
                     XdButton(stringResource(R.string.menu_share_logs), onShareLogs, kind = XdButtonKind.GHOST, icon = XdIcons.share)
                     XdButton(stringResource(R.string.common_back), onBack, kind = XdButtonKind.GHOST)
                 }
@@ -124,3 +141,10 @@ fun LaunchFailureScreen(
     }
     LaunchedEffect(Unit) { runCatching { first.requestFocus() } }
 }
+
+internal fun shouldShowClearShaderCache(
+    kind: LaunchFailure.Kind,
+    shaderCacheBytes: Long,
+    hasAction: Boolean,
+): Boolean = (kind == LaunchFailure.Kind.CORE || kind == LaunchFailure.Kind.DRIVER) &&
+    shaderCacheBytes > 0L && hasAction

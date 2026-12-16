@@ -25,6 +25,7 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.platform.LocalContext
 import androidx.core.content.edit
 import xendroid.compose.R
+import xendroid.compose.gamepad.PadMotors
 import xendroid.compose.gamepad.RumbleIntensity
 import xendroid.compose.gamepad.RumbleSettings
 import xendroid.compose.gamepad.TestedDevice
@@ -111,13 +112,14 @@ object InputDevices {
             context.getString(R.string.ct_src_dpad).takeIf { sources and InputDevice.SOURCE_DPAD == InputDevice.SOURCE_DPAD },
             context.getString(R.string.ct_src_keyboard).takeIf { sources and InputDevice.SOURCE_KEYBOARD == InputDevice.SOURCE_KEYBOARD },
         )
-        val vibrates = controllerVibrator(device) != null
+        // Its own motor, or the handheld's for a pad built into it (see PadMotors).
+        val vibrates = runCatching { PadMotors.vibratorOf(context, device) != null }.getOrDefault(false)
         val systemFallbackAvailable = !vibrates && systemVibrator(context) != null
         val gyro = Build.VERSION.SDK_INT >= 31 && runCatching { device.sensorManager.getDefaultSensor(Sensor.TYPE_GYROSCOPE) != null }.getOrDefault(false)
         return TestedDevice(
             id = device.id,
             name = device.name.orEmpty(),
-            descriptor = device.descriptor ?: "device:${device.id}",
+            descriptor = PadMotors.keyOf(device),
             vendor = device.vendorId,
             product = device.productId,
             sources = names,
@@ -152,7 +154,8 @@ object InputDevices {
         val device = InputDevice.getDevice(id) ?: return
         val amplitude = rumbleAmplitude(0xFFFFL, intensity)
         if (amplitude == 0) return
-        val vibrator = controllerVibrator(device)
+        // The pad's own motor, or the handheld's for a pad built into it (see PadMotors), then the optional system fallback.
+        val vibrator = runCatching { PadMotors.vibratorOf(context, device) }.getOrNull()
             ?: (if (allowSystemFallback) systemVibrator(context) else null)
             ?: return
         vibrateEffect(vibrator, 300L, amplitude)

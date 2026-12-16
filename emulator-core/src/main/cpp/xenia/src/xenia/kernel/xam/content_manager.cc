@@ -1234,7 +1234,14 @@ void ContentManager::CloseOpenedFilesFromContent(
           XObject::Type::File);
 
   for (const object_ref<XFile>& file : all_files_handles) {
-    std::string file_path = file->entry()->absolute_path();
+    if (!file) {
+      continue;
+    }
+    const vfs::Entry* entry = file->entry();
+    const std::string file_path = entry ? entry->absolute_path() : file->path();
+    if (file_path.empty()) {
+      continue;
+    }
     bool is_file_inside_content =
         utf8::starts_with(file_path, package.device_path());
 
@@ -1242,6 +1249,25 @@ void ContentManager::CloseOpenedFilesFromContent(
       file->ReleaseHandle();
     }
   }
+}
+
+void ContentManager::ClosePackagesByTypeForRestore(XContentType content_type) {
+  auto global_lock = global_critical_region_.Acquire();
+  for (auto it = open_packages_.begin(); it != open_packages_.end();) {
+    ContentPackage* package = it->second;
+    if (package &&
+        package->GetPackageContentData().content_type == content_type) {
+      CloseOpenedFilesFromContent(*package);
+      it = open_packages_.erase(it);
+      delete package;
+    } else {
+      ++it;
+    }
+  }
+}
+
+void ContentManager::CloseSavedGamePackagesForRestore() {
+  ClosePackagesByTypeForRestore(XContentType::kSavedGame);
 }
 
 uint64_t ContentManager::GetContentTotalSpace() const {

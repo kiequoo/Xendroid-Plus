@@ -12,6 +12,7 @@
 #include <ranges>
 #include <unordered_set>
 
+#include "xenia/kernel/XLiveAPI.h"
 #include "xenia/kernel/kernel_state.h"
 
 #include <mutex>
@@ -25,6 +26,7 @@
 #include "xenia/kernel/guest_scheduler.h"
 #include "xenia/kernel/user_module.h"
 #include "xenia/kernel/util/shim_utils.h"
+#include "xenia/kernel/xam/user_signin_util.h"
 #include "xenia/kernel/xam/xam_module.h"
 #include "xenia/kernel/xboxkrnl/xboxkrnl_memory.h"
 #include "xenia/kernel/xboxkrnl/xboxkrnl_module.h"
@@ -48,10 +50,12 @@ DEFINE_bool(allow_incompatible_title_update, true,
             "Allow title updates with mismatched signatures to be applied.",
             "Kernel");
 
-DEFINE_uint32(kernel_build_version, 1888, "Define current kernel version",
+DEFINE_uint32(kernel_build_version, 17559, "Define current kernel version",
               "Kernel");
+UPDATE_from_any(kernel_build_version, 2026, 12, 13, 18);
 
 DECLARE_string(cl);
+DECLARE_bool(network_enabled);
 
 namespace xe {
 namespace kernel {
@@ -237,6 +241,16 @@ void KernelState::ShutdownDispatchThread() {
 
 KernelState* KernelState::shared() { return shared_kernel_state_; }
 
+xex2_opt_execution_info* KernelState::GetExecutionInfo() const {
+  if (!executable_module_) {
+    return nullptr;
+  }
+
+  xex2_opt_execution_info* exec_info = nullptr;
+  executable_module_->GetOptHeader(XEX_HEADER_EXECUTION_INFO, &exec_info);
+  return exec_info;
+}
+
 uint32_t KernelState::title_id() const {
   if (!executable_module_) {
     return 0;
@@ -244,8 +258,7 @@ uint32_t KernelState::title_id() const {
 
   assert_not_null(executable_module_);
 
-  xex2_opt_execution_info* exec_info = 0;
-  executable_module_->GetOptHeader(XEX_HEADER_EXECUTION_INFO, &exec_info);
+  xex2_opt_execution_info* exec_info = GetExecutionInfo();
 
   if (exec_info) {
     return exec_info->title_id;
@@ -255,6 +268,34 @@ uint32_t KernelState::title_id() const {
 }
 
 bool KernelState::is_title_open() const { return emulator_->is_title_open(); }
+
+XLiveAPI* KernelState::GetXboxLiveAPI() const {
+  return emulator()->GetXboxLiveAPI();
+}
+
+bool KernelState::is_title_system_type(uint32_t title_id) {
+  if (!title_id) {
+    return true;
+  }
+
+  if ((title_id & 0xFF000000) == 0x58000000u) {
+    return (title_id & 0xFF0000) != 0x410000;
+  }
+
+  return (title_id >> 16) == 0xFFFE;
+}
+
+XNKEY* KernelState::title_lan_key() const {
+  if (!executable_module_) {
+    return nullptr;
+  }
+
+  xex2_opt_lan_key* opt_lan_key_ptr = nullptr;
+  executable_module_->GetOptHeader(XEX_HEADER_LAN_KEY, &opt_lan_key_ptr);
+
+  return opt_lan_key_ptr ? reinterpret_cast<XNKEY*>(opt_lan_key_ptr->key)
+                         : nullptr;
+}
 
 const std::unique_ptr<xam::SpaInfo> KernelState::title_xdbf() const {
   return module_xdbf(executable_module_);
@@ -1170,6 +1211,10 @@ void KernelState::InitXmpVolumePatch() {
 
 void KernelState::TerminateTitle() {
   XELOGI("KernelState::TerminateTitle");
+  if (xam_state_) {
+    xam_state_->StopPeriodicMaintenance();
+    xam_state_->OnTitleTerminated();
+  }
   xe::FlushLog();
   std::quick_exit(EXIT_SUCCESS);
 }
@@ -1306,10 +1351,13 @@ void KernelState::RegisterNotifyListener(XNotifyListener* listener) {
   }
   if (!has_notified_live_startup_ && listener->mask() & kXNotifyLive) {
     has_notified_live_startup_ = true;
-    // X_ONLINE_S_LOGON_DISCONNECTED
+    const auto startup_notif = xam::ResolveLiveStartupNotifications(
+        cvars::network_enabled,
+        static_cast<int32_t>(XLiveAPI::GetCurrentNetworkMode()));
     listener->EnqueueNotification(kXNotificationLiveConnectionChanged,
-                                  0x001510F1L);
-    listener->EnqueueNotification(kXNotificationLiveLinkStateChanged, 0);
+                                  startup_notif.connection_status);
+    listener->EnqueueNotification(kXNotificationLiveLinkStateChanged,
+                                  startup_notif.link_state);
   }
 
   if (!has_notified_xmp_startup_ && listener->mask() & kXNotifyXmp) {
@@ -1348,6 +1396,15 @@ void KernelState::CompleteOverlapped(uint32_t overlapped_ptr, X_RESULT result) {
 void KernelState::CompleteOverlappedEx(uint32_t overlapped_ptr, X_RESULT result,
                                        uint32_t extended_error, uint32_t length,
                                        X_HANDLE thread_handle) {
+  SetOverlappedCompletion(overlapped_ptr, result, extended_error, length,
+                          thread_handle);
+}
+
+void KernelState::SetOverlappedCompletion(uint32_t overlapped_ptr,
+                                          X_RESULT result,
+                                          uint32_t extended_error,
+                                          uint32_t length,
+                                          X_HANDLE thread_handle) {
   auto ptr = memory()->TranslateVirtual(overlapped_ptr);
   // Read before the result, after which a caller polling it may reuse the
   // overlapped for its next request.
@@ -1434,6 +1491,12 @@ void KernelState::CompleteOverlappedDeferredEx(
     uint32_t overlapped_ptr, std::function<void()> pre_callback,
     std::function<void()> post_callback) {
   auto ptr = memory()->TranslateVirtual(overlapped_ptr);
+  uint64_t request_id = 0;
+  {
+    std::lock_guard<std::mutex> req_lock(deferred_overlapped_mutex_);
+    request_id = ++next_deferred_overlapped_request_id_;
+    deferred_overlapped_requests_[overlapped_ptr] = {request_id, false, false};
+  }
   XOverlappedSetResult(ptr, X_ERROR_IO_PENDING);
   const X_HANDLE thread_handle = XThread::GetCurrentThreadHandle();
   X_HANDLE event_handle = XOverlappedGetEvent(ptr);
@@ -1447,21 +1510,87 @@ void KernelState::CompleteOverlappedDeferredEx(
   }
   std::lock_guard lock(dispatch_mutex_);
   dispatch_queue_.push_back([this, completion_callback, overlapped_ptr,
-                             thread_handle, pre_callback, post_callback]() {
+                             request_id, thread_handle, pre_callback,
+                             post_callback]() {
     if (pre_callback) {
       pre_callback();
     }
+    {
+      std::lock_guard<std::mutex> req_lock(deferred_overlapped_mutex_);
+      const auto it = deferred_overlapped_requests_.find(overlapped_ptr);
+      if (it == deferred_overlapped_requests_.end() ||
+          it->second.id != request_id) {
+        if (post_callback) {
+          post_callback();
+        }
+        return;
+      }
+      it->second.running = true;
+    }
     // 5454082B infinitely loads free roam in netplay without sleep.
     xe::threading::Sleep(kDeferredOverlappedDelayMillis);
-    uint32_t extended_error, length;
+    uint32_t extended_error = 0;
+    uint32_t length = 0;
     auto result = completion_callback(extended_error, length);
-    CompleteOverlappedEx(overlapped_ptr, result, extended_error, length,
-                         thread_handle);
+    {
+      std::lock_guard<std::mutex> req_lock(deferred_overlapped_mutex_);
+      const auto it = deferred_overlapped_requests_.find(overlapped_ptr);
+      if (it != deferred_overlapped_requests_.end() &&
+          it->second.id == request_id) {
+        if (it->second.cancelled) {
+          SetOverlappedCompletion(overlapped_ptr, X_ERROR_CANCELLED,
+                                  X_HRESULT_FROM_WIN32(X_ERROR_CANCELLED), 0,
+                                  thread_handle);
+        } else {
+          CompleteOverlappedEx(overlapped_ptr, result, extended_error, length,
+                               thread_handle);
+        }
+        deferred_overlapped_requests_.erase(it);
+      }
+      deferred_overlapped_cond_.notify_all();
+    }
     if (post_callback) {
       post_callback();
     }
   });
   dispatch_cond_.notify_all();
+}
+
+void KernelState::Dispatch(std::function<void()> fn) {
+  std::lock_guard lock(dispatch_mutex_);
+  dispatch_queue_.push_back(std::move(fn));
+  dispatch_cond_.notify_all();
+}
+
+bool KernelState::CancelOverlapped(uint32_t overlapped_ptr, bool wait) {
+  const X_HANDLE thread_handle =
+      XOverlappedGetContext(memory()->TranslateVirtual(overlapped_ptr));
+  std::unique_lock<std::mutex> req_lock(deferred_overlapped_mutex_);
+
+  const auto it = deferred_overlapped_requests_.find(overlapped_ptr);
+  if (it == deferred_overlapped_requests_.end()) {
+    return false;
+  }
+
+  if (!it->second.running) {
+    deferred_overlapped_requests_.erase(it);
+    req_lock.unlock();
+    SetOverlappedCompletion(overlapped_ptr, X_ERROR_CANCELLED,
+                            X_HRESULT_FROM_WIN32(X_ERROR_CANCELLED), 0,
+                            thread_handle);
+    return true;
+  }
+
+  it->second.cancelled = true;
+  if (wait) {
+    const uint64_t request_id = it->second.id;
+    deferred_overlapped_cond_.wait(req_lock, [&]() {
+      const auto current = deferred_overlapped_requests_.find(overlapped_ptr);
+      return current == deferred_overlapped_requests_.end() ||
+             current->second.id != request_id;
+    });
+  }
+  return true;
 }
 
 bool KernelState::Save(ByteStream* stream) {
@@ -1859,6 +1988,11 @@ void KernelState::PrepareForRestore() {
     dispatch_queue_.clear();
     dispatch_dpcs_.clear();
   }
+  {
+    std::lock_guard<std::mutex> req_lock(deferred_overlapped_mutex_);
+    deferred_overlapped_requests_.clear();
+    deferred_overlapped_cond_.notify_all();
+  }
 
   XTimer::CancelAll();
 
@@ -1897,6 +2031,13 @@ void KernelState::PrepareForRestore() {
   for (auto& dpcs : processor_dpcs_) {
     dpcs.thread.reset();
     dpcs.event.reset();
+  }
+
+  if (xam_state_) {
+    xam_state_->is_xam_dialog_present_.store(false);
+    if (xam_state_->content_manager()) {
+      xam_state_->content_manager()->CloseSavedGamePackagesForRestore();
+    }
   }
 
   object_table_.Reset();

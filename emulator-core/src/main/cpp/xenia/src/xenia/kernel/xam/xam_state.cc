@@ -8,7 +8,13 @@
  */
 
 #include "xenia/kernel/xam/xam_state.h"
+#include "xenia/base/logging.h"
 #include "xenia/emulator.h"
+#include "xenia/kernel/kernel_state.h"
+#include "xenia/kernel/util/friends_util.h"
+#include "xenia/kernel/util/guest_string_writer.h"
+#include "xenia/kernel/xam/online_schema.h"
+#include "xenia/kernel/xsession.h"
 
 namespace xe {
 namespace kernel {
@@ -26,15 +32,59 @@ XamState::XamState(Emulator* emulator, KernelState* kernel_state)
       std::make_unique<ContentManager>(kernel_state, content_root);
 
   user_tracker_ = std::make_unique<UserTracker>();
-  profile_manager_ =
-      std::make_unique<ProfileManager>(kernel_state, user_tracker_.get());
+  profile_manager_ = std::make_unique<ProfileManager>(
+      kernel_state, content_manager_.get(), user_tracker_.get());
+  friends_manager_ =
+      std::make_unique<FriendsManager>(kernel_state, profile_manager_.get());
   achievement_manager_ = std::make_unique<AchievementManager>();
+  presence_manager_ = std::make_unique<PresenceManager>(
+      kernel_state, profile_manager_.get(), friends_manager_.get());
 
+  LoadOnlineFriends();
+  LoadOnlineSchema();
   LoadLanguageLocaleFallback();
   LoadLanguageTypefacePatch();
   LoadIptvServiceName();
 
   AppManager::RegisterApps(kernel_state, app_manager_.get());
+}
+
+void XamState::SetUIActive(bool active) {
+  is_xam_dialog_present_.store(active);
+  const bool was_active = ui_active_.exchange(active);
+
+  if (active || !was_active) {
+    return;
+  }
+
+  if (auto input_system = kernel_state_->emulator()->input_system()) {
+    ui_input_filter_.OnUIClosed(input_system);
+  }
+}
+
+void XamState::LoadOnlineSchema() {
+  constexpr uint32_t schema_data_address = 0x80E00000;
+
+  if (kernel_state_->memory()
+          ->LookupHeap(0x80000000)
+          ->AllocFixed(
+              schema_data_address,
+              sizeof(XONLINE_SCHEMA_DATA) + sizeof(OnlineSchemaData_v6_5),
+              0x1000, kMemoryAllocationCommit,
+              kMemoryProtectRead | kMemoryProtectWrite)) {
+    online_schema_data_address = schema_data_address;
+
+    XONLINE_SCHEMA_DATA* schema_ptr =
+        kernel_state_->memory()->TranslateVirtual<XONLINE_SCHEMA_DATA*>(
+            schema_data_address);
+
+    std::memcpy(schema_ptr + 1, OnlineSchemaData_v6_5,
+                sizeof(OnlineSchemaData_v6_5));
+
+    schema_ptr->schema_ptr = kernel_state_->memory()->HostToGuestVirtual(
+        std::to_address(schema_ptr + 1));
+    schema_ptr->schema_size = sizeof(OnlineSchemaData_v6_5);
+  }
 }
 
 void XamState::LoadLanguageLocaleFallback() {
@@ -118,6 +168,16 @@ void XamState::LoadIptvServiceName() {
   }
 }
 
+void XamState::LoadOnlineFriends() {
+  for (uint32_t user_index = 0; user_index < XUserMaxUserCount; user_index++) {
+    const auto profile = GetUserProfile(user_index);
+
+    if (profile) {
+      friends_manager_->AddFriends(profile->xuid(), ParseFriendsXUIDs());
+    }
+  }
+}
+
 UserProfile* XamState::GetUserProfile(uint32_t user_index) const {
   if (user_index >= XUserMaxUserCount && user_index < XUserIndexLatest) {
     return nullptr;
@@ -127,7 +187,31 @@ UserProfile* XamState::GetUserProfile(uint32_t user_index) const {
 }
 
 UserProfile* XamState::GetUserProfile(uint64_t xuid) const {
+  if (IsOnlineXUID(xuid)) {
+    assert_always();
+    XELOGI("{}: Using online XUID {:016X}", __func__, xuid);
+  }
+
   return profile_manager_->GetProfile(xuid);
+}
+
+UserProfile* XamState::GetUserProfileLive(uint64_t xuid) const {
+  return profile_manager_->GetProfileLive(xuid);
+}
+
+UserProfile* XamState::GetUserProfileAny(uint64_t xuid) const {
+  return profile_manager_->GetProfileAny(xuid);
+}
+
+uint8_t XamState::GetUserIndexAssignedToProfileFromXUID(uint64_t xuid) const {
+  const uint8_t user_index =
+      profile_manager_->GetUserIndexAssignedToProfile(xuid);
+
+  if (user_index != XUserIndexAny) {
+    return user_index;
+  }
+
+  return profile_manager_->GetUserIndexAssignedToLiveProfile(xuid);
 }
 
 bool XamState::IsUserSignedIn(uint32_t user_index) const {
@@ -136,7 +220,7 @@ bool XamState::IsUserSignedIn(uint32_t user_index) const {
 }
 
 bool XamState::IsUserSignedIn(uint64_t xuid) const {
-  return GetUserProfile(xuid) != nullptr;
+  return GetUserProfileAny(xuid) != nullptr;
 }
 
 void XamState::LoadSpaInfo(const SpaInfo* info) {
@@ -152,9 +236,59 @@ void XamState::LoadSpaInfo(const SpaInfo* info) {
     }
   }
 
-  spa_info_ = std::make_unique<SpaInfo>(*info);
-  spa_info_->Load();
+  auto new_spa = std::make_unique<SpaInfo>(*info);
+  new_spa->Load();
+  spa_info_ = std::move(new_spa);
   user_tracker_->UpdateSpaInfo(spa_info_.get());
+}
+
+void XamState::StartPeriodicMaintenance() const {
+  for (uint32_t user_index = 0; user_index < XUserMaxUserCount; user_index++) {
+    const auto profile = GetUserProfile(user_index);
+
+    if (profile) {
+      user_tracker()->StartPeriodicMaintenance(profile->xuid());
+    }
+  }
+}
+
+void XamState::StopPeriodicMaintenance() const {
+  for (uint32_t user_index = 0; user_index < XUserMaxUserCount; user_index++) {
+    const auto profile = GetUserProfile(user_index);
+
+    if (profile) {
+      user_tracker()->StopPeriodicMaintenance(profile->xuid());
+    }
+  }
+}
+
+void XamState::OnTitleTerminated() const {
+  std::vector<uint64_t> hosted_session_ids;
+
+  for (const auto& session :
+       kernel_state_->object_table()->GetObjectsByType<XSession>()) {
+    if (session->IsCreated() && session->IsHost() &&
+        session->IsXboxLiveSession() && !session->IsDeleted()) {
+      hosted_session_ids.push_back(session->GetSessionID());
+    }
+  }
+
+  kernel_state_->GetXboxLiveAPI()->DeleteSessionsAsync(hosted_session_ids);
+  kernel_state_->GetXboxLiveAPI()->ResetTitleState();
+  presence_manager()->Reset();
+
+  for (uint32_t user_index = 0; user_index < XUserMaxUserCount; user_index++) {
+    const auto profile = GetUserProfile(user_index);
+
+    if (!profile) {
+      continue;
+    }
+
+    user_tracker()->CleanupOwnedSessions(profile->xuid());
+    presence_manager()->ClearSubscriptions(profile->xuid());
+
+    profile->SetSelfInvite({});
+  }
 }
 
 void XamState::SetContentRegisterCallback(uint32_t callback) {

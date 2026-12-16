@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="set_smart_30fps_lock">Smart 30 FPS lock (no slowdown)</string>
+    <string name="set_smart_30fps_lock_desc">Locks presentation to 30 FPS via smart frame skip while keeping the guest clock, physics, and XMA audio at full speed. Ideal for 60 FPS or unstable games on handhelds</string>
+    <string name="menu_t_smart_30fps">30 FPS stable (no slowdown)</string>
+    <string name="menu_t_smart_30fps_note">Skips extra presents while keeping game clock and audio at full speed</string>
+    <string name="cache_budget_title">Automatic cache limit</string>
+    <string name="cache_budget_note">Caps shaders and temporary game caches using least-recently-used eviction. Saves are never touched.</string>
+    <string name="cache_budget_usage">Current cache size: %1$s</string>
+    <string name="cache_budget_measuring">Measuring cache size…</string>
+    <string name="cache_budget_2gb">2 GB</string>
+    <string name="cache_budget_4gb">4 GB</string>
+    <string name="cache_budget_8gb">8 GB</string>
+    <string name="cache_budget_unlimited">Unlimited</string>
+    <string name="cache_budget_trim_now">Trim now</string>
+    <string name="cache_budget_trimmed">Freed %1$s from old caches</string>
+    <string name="cache_budget_within_limit">Cache is already within the selected limit</string>
+    <string name="cache_budget_busy">Close the running game before trimming caches</string>
+</resources>

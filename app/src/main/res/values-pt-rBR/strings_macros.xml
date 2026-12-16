@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Botões macro personalizáveis na tela (#173) -->
+    <string name="xd_te_ctl_macro_1">Macro 1</string>
+    <string name="xd_te_ctl_macro_2">Macro 2</string>
+    <string name="xd_te_ctl_macro_3">Macro 3</string>
+    <string name="xd_te_ctl_macro_4">Macro 4</string>
+    <string name="xd_te_macro_buttons">Botões do combo (até %1$d)</string>
+    <string name="xd_te_macro_presets">Atalhos rápidos</string>
+    <string name="xd_te_macro_label">Rótulo personalizado</string>
+    <string name="xd_te_macro_label_hint">Automático (%1$s)</string>
+</resources>

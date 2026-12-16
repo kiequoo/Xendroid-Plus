@@ -706,14 +706,20 @@ DECLARE_XAM_EXPORT1(XamContentGetThumbnail, kContent, kImplemented);
 dword_result_t XamContentSetThumbnail_entry(
     dword_t user_index, lpvoid_t content_data_ptr, lpvoid_t buffer_ptr,
     dword_t buffer_size, pointer_t<XAM_OVERLAPPED> overlapped_ptr) {
+  if (!content_data_ptr || (buffer_size && !buffer_ptr)) {
+    return CompleteRequest(overlapped_ptr, X_ERROR_INVALID_PARAMETER);
+  }
   XCONTENT_AGGREGATE_DATA content_data = *content_data_ptr.as<XCONTENT_DATA*>();
 
   uint64_t xuid = 0;
   X_RESULT result = ContentXuid(user_index, xuid);
   if (!result) {
     // Buffer is PNG data.
-    auto buffer = std::vector<uint8_t>((uint8_t*)buffer_ptr,
-                                       (uint8_t*)buffer_ptr + buffer_size);
+    std::vector<uint8_t> buffer;
+    if (buffer_size) {
+      const uint8_t* raw = buffer_ptr.as<const uint8_t*>();
+      buffer.assign(raw, raw + buffer_size);
+    }
     result = kernel_state()->content_manager()->SetContentThumbnail(
         xuid, content_data, std::move(buffer));
   }

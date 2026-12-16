@@ -15,6 +15,7 @@
 #include <unistd.h>
 
 #include <algorithm>
+#include <cerrno>
 #include <cstdio>
 #include <cstring>
 
@@ -89,15 +90,28 @@ class PeImage {
 public:
     ~PeImage() { close(); }
 
-    bool open(const std::string& path) {
+    bool open(const std::string& path, DllStatus* out_status = nullptr) {
+        auto fail = [&](DllStatus s) {
+            if (out_status) *out_status = s;
+            close();
+            return false;
+        };
         fd_ = ::open(path.c_str(), O_RDONLY | O_CLOEXEC);
-        if (fd_ < 0) return false;
+        if (fd_ < 0) {
+            return fail((errno == ENOENT || errno == ENOTDIR) ? DllStatus::NotInstalled
+                                                              : DllStatus::UnreadableFile);
+        }
         struct stat info{};
-        if (fstat(fd_, &info) != 0 || info.st_size <= 0 || info.st_size > 64ll * 1024 * 1024) { close(); return false; }
+        if (fstat(fd_, &info) != 0 || info.st_size <= 0 || info.st_size > 64ll * 1024 * 1024) {
+            return fail(DllStatus::UnreadableFile);
+        }
         size_ = (size_t)info.st_size;
         void* m = mmap(nullptr, size_, PROT_READ, MAP_PRIVATE, fd_, 0);
-        if (m == MAP_FAILED) { close(); return false; }
+        if (m == MAP_FAILED) {
+            return fail(DllStatus::UnreadableFile);
+        }
         data_ = (const uint8_t*)m;
+        if (out_status) *out_status = DllStatus::Ok;
         return true;
     }
 
@@ -471,7 +485,8 @@ DllStatus validateDll(const std::string& dllPath) {
     if (dllPath.empty()) return DllStatus::NotInstalled;
 
     PeImage img;
-    if (!img.open(dllPath)) return DllStatus::NotInstalled;
+    DllStatus open_status = DllStatus::NotInstalled;
+    if (!img.open(dllPath, &open_status)) return open_status;
 
     ResourceTable table;
     DllStatus status = parseResources(img, table);
@@ -497,7 +512,8 @@ DllStatus buildCache(const std::string& dllPath, const std::string& cachePath, b
     if (dllPath.empty() || cachePath.empty()) return DllStatus::NotInstalled;
 
     PeImage img;
-    if (!img.open(dllPath)) return DllStatus::NotInstalled;
+    DllStatus open_status = DllStatus::NotInstalled;
+    if (!img.open(dllPath, &open_status)) return open_status;
 
     ResourceTable table;
     DllStatus status = parseResources(img, table);
@@ -559,7 +575,8 @@ DllStatus cacheMatchesSource(const std::string& cachePath, const std::string& dl
     if (!readCacheHeader(cachePath, header)) return DllStatus::CacheUnusable;
 
     PeImage img;
-    if (!img.open(dllPath)) return DllStatus::NotInstalled;
+    DllStatus open_status = DllStatus::NotInstalled;
+    if (!img.open(dllPath, &open_status)) return open_status;
 
     outMatches = header.sourceSize == (uint64_t)img.size()
               && header.sourceHash == fnv1a64(img.data(), img.size());

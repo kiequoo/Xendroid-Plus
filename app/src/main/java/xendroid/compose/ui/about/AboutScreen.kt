@@ -53,6 +53,7 @@ import xendroid.compose.ui.design.XdSheet
 import xendroid.compose.ui.design.XdSingleScreen
 import xendroid.compose.ui.design.XdText
 import xendroid.compose.ui.design.XdTwoColumns
+import xendroid.compose.ui.design.xdRound
 
 /**
  * Lote 6: the version and build; this phone as a table to copy whole into a problem report;
@@ -76,21 +77,21 @@ fun AboutScreen(
     val device by produceState<List<Pair<Int, String>>?>(null) { value = withContext(Dispatchers.IO) { DeviceInfo.rows(context) } }
     val report by produceState<CoreReport?>(null, device) { value = withContext(Dispatchers.IO) { DeviceInfo.coreReport() } }
     XdSingleScreen(title = stringResource(R.string.lib_menu_about), subtitle = "${stringResource(R.string.app_name)} · ${versionLine()}", onBack = onBack,
-        headIcon = XdIcons.info) {
+        headIcon = XdIcons.info,
+        // The app: its logo, name, maker and version (the white left side in the Xbox 360 Experience).
+        side = {
+            XdLogo(56.dp)
+            Column {
+                Text(stringResource(R.string.app_name), style = XdText.h1, color = Xd.colors.fg)
+                Text(stringResource(R.string.ab_creator), style = XdText.bodySm, color = Xd.colors.fg2)
+                Text(stringResource(R.string.ab_version, versionLine()), style = XdText.small, color = Xd.colors.fg3)
+            }
+            Text(stringResource(R.string.xd_fr_tagline), style = XdText.bodySm, color = Xd.colors.fg2)
+        }) {
         BoxWithConstraints {
             val wide = maxWidth > 640.dp
+            val c = Xd.colors
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                XdCard(Modifier.fillMaxWidth()) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                        XdLogo(56.dp)
-                        Column(Modifier.weight(1f)) {
-                            Text(stringResource(R.string.app_name), style = XdText.h1, color = c.fg)
-                            Text(stringResource(R.string.ab_creator), style = XdText.bodySm, color = c.fg2)
-                            Text(stringResource(R.string.ab_version, versionLine()), style = XdText.small, color = c.fg3)
-                            Text(stringResource(R.string.xd_fr_tagline), style = XdText.bodySm, color = c.fg2)
-                        }
-                    }
-                }
                 XdTwoColumns(wide, left = {
                     XdCard(Modifier.fillMaxWidth(), title = stringResource(R.string.ab_device), icon = XdIcons.phone) {
                         XdKv(device.orEmpty().map { (label, value) -> stringResource(label) to value })
@@ -197,7 +198,7 @@ private fun ReportList(title: String, items: List<String>) {
     Text(title, style = XdText.label, color = c.fg, modifier = Modifier.padding(top = 12.dp, bottom = 6.dp))
     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         for (item in items) Text(item, style = XdText.mono.copy(fontSize = 11.sp), color = c.fg2,
-            modifier = Modifier.clip(RoundedCornerShape(6.dp)).background(c.s1).padding(horizontal = 7.dp, vertical = 3.dp))
+            modifier = Modifier.clip(xdRound(6.dp)).background(c.s1).padding(horizontal = 7.dp, vertical = 3.dp))
     }
 }
 

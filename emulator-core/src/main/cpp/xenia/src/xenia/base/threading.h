@@ -645,6 +645,56 @@ class Fiber {
   std::string name_;
 };
 
+class PeriodicCallback {
+ public:
+  PeriodicCallback(std::chrono::milliseconds interval,
+                   std::function<void()> callback, const char* name)
+      : interval_(interval), callback_(std::move(callback)) {
+    thread_ = std::thread([this, name_str = std::string(name ? name : "")]() {
+      std::unique_lock<std::mutex> lock(mutex_);
+      while (!stop_) {
+        if (cv_.wait_for(lock, interval_, [this]() { return stop_; })) {
+          break;
+        }
+        lock.unlock();
+        if (callback_) {
+          callback_();
+        }
+        lock.lock();
+      }
+    });
+  }
+
+  ~PeriodicCallback() {
+    {
+      std::lock_guard<std::mutex> lock(mutex_);
+      stop_ = true;
+    }
+    cv_.notify_all();
+    if (thread_.joinable()) {
+      thread_.join();
+    }
+  }
+
+  PeriodicCallback(const PeriodicCallback&) = delete;
+  PeriodicCallback& operator=(const PeriodicCallback&) = delete;
+
+  static std::unique_ptr<PeriodicCallback> CreateRepeating(
+      std::chrono::milliseconds interval, std::function<void()> callback,
+      const char* name = nullptr) {
+    return std::make_unique<PeriodicCallback>(interval, std::move(callback),
+                                              name);
+  }
+
+ private:
+  std::chrono::milliseconds interval_;
+  std::function<void()> callback_;
+  std::mutex mutex_;
+  std::condition_variable cv_;
+  bool stop_ = false;
+  std::thread thread_;
+};
+
 }  // namespace threading
 }  // namespace xe
 
