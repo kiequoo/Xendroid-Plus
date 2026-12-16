@@ -19,6 +19,7 @@
 #include <vector>
 
 #include <wx/bmpbndl.h>
+#include <wx/choice.h>
 #include <wx/dataview.h>
 #include <wx/panel.h>
 #include <wx/srchctrl.h>
@@ -52,6 +53,8 @@ class GameListPanel : public wxPanel {
   // Launches the selected title via the launch callback (if one is wired).
   void ActivateSelected();
   void FocusSearch();
+  // Steps the netplay selector to its next mode.
+  void CycleNetworkMode();
 
  private:
   struct Disc {
@@ -98,6 +101,8 @@ class GameListPanel : public wxPanel {
   wxString last_tooltip_text_;
   void OnItemContextMenu(wxDataViewEvent& event);
   void Repopulate();
+  // Applies the selector's mode and shows what actually took effect.
+  void ApplyNetworkMode(int mode);
   void LoadTimestampsFromProfiles();
   void StartIconLoad();
   void ProcessIconChunk(size_t start, int gen);
@@ -105,6 +110,7 @@ class GameListPanel : public wxPanel {
 
   EmulatorWindow* emulator_window_;
   wxSearchCtrl* search_ = nullptr;
+  wxChoice* netplay_ = nullptr;
   wxDataViewListCtrl* list_ = nullptr;
   wxPanel* loading_panel_ = nullptr;
   std::vector<Entry> entries_;

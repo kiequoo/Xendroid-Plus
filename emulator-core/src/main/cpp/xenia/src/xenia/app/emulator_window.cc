@@ -34,6 +34,7 @@
 #include "xenia/gpu/command_processor.h"
 #include "xenia/gpu/graphics_system.h"
 #include "xenia/hid/input_system.h"
+#include "xenia/kernel/XLiveAPI.h"
 #include "xenia/kernel/xam/profile_manager.h"
 #include "xenia/kernel/xam/xam_module.h"
 #include "xenia/kernel/xam/xam_state.h"
@@ -1101,6 +1102,16 @@ void EmulatorWindow::ToggleFullscreen() {
   SetFullscreen(!window_->IsFullscreen());
 }
 
+void EmulatorWindow::SetNetworkMode(int32_t mode) {
+  if (!emulator_initialized_ || emulator_->is_title_open()) {
+    return;
+  }
+  if (auto* xlive = emulator_->GetXboxLiveAPI()) {
+    xlive->ResetNetworkMode(mode);
+  }
+  config::SaveConfig();
+}
+
 void EmulatorWindow::ToggleControllerVibration() {
   auto input_sys = emulator()->input_system();
   if (input_sys) {
@@ -1558,9 +1569,14 @@ void EmulatorWindow::GamepadHotKeys() {
           // Game list navigation, on press only so a held d-pad doesn't run
           // away.
           uint16_t pressed = buttons & ~previous_buttons[user_index];
+          // X alone, not as part of a Guide or Back combination.
+          if (buttons & (X_INPUT_GAMEPAD_GUIDE | X_INPUT_GAMEPAD_BACK)) {
+            pressed &= ~X_INPUT_GAMEPAD_X;
+          }
           if (game_list_panel_ && !emulator_->is_title_open() &&
-              (pressed & (X_INPUT_GAMEPAD_DPAD_UP |
-                          X_INPUT_GAMEPAD_DPAD_DOWN | X_INPUT_GAMEPAD_A))) {
+              (pressed &
+               (X_INPUT_GAMEPAD_DPAD_UP | X_INPUT_GAMEPAD_DPAD_DOWN |
+                X_INPUT_GAMEPAD_A | X_INPUT_GAMEPAD_X))) {
             app_context_.CallInUIThread([this, pressed]() {
               // Not while a dialog is over the list, or during a launch.
               if (target_pending_launch_ || !game_list_panel_->IsEnabled()) {
@@ -1572,6 +1588,8 @@ void EmulatorWindow::GamepadHotKeys() {
                 game_list_panel_->MoveSelection(1);
               } else if (pressed & X_INPUT_GAMEPAD_A) {
                 game_list_panel_->ActivateSelected();
+              } else if (pressed & X_INPUT_GAMEPAD_X) {
+                game_list_panel_->CycleNetworkMode();
               }
             });
           }

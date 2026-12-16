@@ -91,13 +91,16 @@ XLiveAPI::XLiveAPI() {
                                 std::memory_order_release);
   } else {
     const int32_t mode = GetCurrentNetworkMode();
+    // Stays Pending even when offline: InitAsync() decides at launch, after a
+    // per-game config has had the chance to turn netplay on.
     desired_network_mode_.store(mode, std::memory_order_release);
-    if (mode == NETWORK_MODE::OFFLINE) {
-      initialized_ = InitState::Failed;
-    }
   }
 
+#if !defined(__ANDROID__) && !defined(_WIN32)
+  XELOGNET("XLiveAPI HTTP transport: libcurl");
+#else
   XELOGNET("XLiveAPI HTTP transport: Android OkHttpClient (HTTP/2 + TLS 1.3)");
+#endif
 }
 
 XLiveAPI::~XLiveAPI() {
@@ -311,6 +314,15 @@ void XLiveAPI::SetNetworkMode(uint32_t mode) {
   const int32_t signed_mode = static_cast<int32_t>(mode);
   SetCurrentNetworkMode(signed_mode);
   desired_network_mode_.store(signed_mode, std::memory_order_release);
+}
+
+void XLiveAPI::ResetNetworkMode(int32_t mode) {
+  if (!cvars::network_enabled) {
+    return;
+  }
+  OVERRIDE_PERSIST_int32(network_mode, mode);
+  desired_network_mode_.store(mode, std::memory_order_release);
+  initialized_.store(InitState::Pending, std::memory_order_release);
 }
 
 bool XLiveAPI::SelectNetworkMode(uint32_t mode, bool update_desired) {

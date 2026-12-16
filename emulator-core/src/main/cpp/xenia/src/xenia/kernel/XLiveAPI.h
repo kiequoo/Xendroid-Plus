@@ -90,6 +90,10 @@ class XLiveAPI {
 
   void SetNetworkMode(uint32_t mode);
 
+  // Changes the mode while no title is running; the next launch initializes it.
+  // The caller saves the config.
+  void ResetNetworkMode(int32_t mode);
+
   bool SelectNetworkMode(uint32_t mode, bool update_desired = true);
 
   int32_t GetDesiredNetworkMode() const;

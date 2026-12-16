@@ -62,10 +62,13 @@ Emulator settings are stored in `~/.local/share/Xenia/`, in
 
 ## Netplay
 
-Netplay is off by default. To turn it on, set `network_mode` in the `[Live]`
-section of the config file: `2` for Xbox Live through a Xenia netplay server,
-`1` for System Link. `api_address` picks the server, and `upnp = true` asks your
-router to forward the ports.
+Netplay is off by default. Pick **System Link** or **Xbox Live** from the
+selector above the game list (or press **X**) before starting a game. The choice
+is saved. For one game only, right-click it, choose **Config Overrides…** and
+set `network_mode` (`1` System Link, `2` Xbox Live).
+
+The server (`api_address`) and router port forwarding (`upnp`) are in the
+`[Live]` section of the config file.
 
 ## Building
 
