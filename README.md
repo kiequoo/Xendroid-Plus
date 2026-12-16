@@ -67,8 +67,8 @@ selector above the game list (or press **X**) before starting a game. The choice
 is saved. For one game only, right-click it, choose **Config Overrides…** and
 set `network_mode` (`1` System Link, `2` Xbox Live).
 
-The server (`api_address`) and router port forwarding (`upnp`) are in the
-`[Live]` section of the config file.
+**Netplay Settings…** picks the Xbox Live server and whether to open router
+ports with UPnP.
 
 ## Building
 

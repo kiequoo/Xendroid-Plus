@@ -1112,6 +1112,17 @@ void EmulatorWindow::SetNetworkMode(int32_t mode) {
   config::SaveConfig();
 }
 
+void EmulatorWindow::SetNetplayServer(const std::string& address,
+                                      bool use_upnp) {
+  if (!emulator_initialized_ || emulator_->is_title_open()) {
+    return;
+  }
+  if (auto* xlive = emulator_->GetXboxLiveAPI()) {
+    xlive->ResetServerSettings(address, use_upnp);
+  }
+  config::SaveConfig();
+}
+
 void EmulatorWindow::ToggleControllerVibration() {
   auto input_sys = emulator()->input_system();
   if (input_sys) {

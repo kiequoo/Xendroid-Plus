@@ -19,6 +19,7 @@
 #include <vector>
 
 #include <wx/bmpbndl.h>
+#include <wx/button.h>
 #include <wx/choice.h>
 #include <wx/dataview.h>
 #include <wx/panel.h>
@@ -103,6 +104,8 @@ class GameListPanel : public wxPanel {
   void Repopulate();
   // Applies the selector's mode and shows what actually took effect.
   void ApplyNetworkMode(int mode);
+  // Modal dialog for the netplay server and UPnP.
+  void ShowNetplaySettings();
   void LoadTimestampsFromProfiles();
   void StartIconLoad();
   void ProcessIconChunk(size_t start, int gen);
@@ -111,6 +114,7 @@ class GameListPanel : public wxPanel {
   EmulatorWindow* emulator_window_;
   wxSearchCtrl* search_ = nullptr;
   wxChoice* netplay_ = nullptr;
+  wxButton* netplay_settings_ = nullptr;
   wxDataViewListCtrl* list_ = nullptr;
   wxPanel* loading_panel_ = nullptr;
   std::vector<Entry> entries_;

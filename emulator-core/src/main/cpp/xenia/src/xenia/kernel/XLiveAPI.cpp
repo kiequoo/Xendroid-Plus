@@ -325,6 +325,33 @@ void XLiveAPI::ResetNetworkMode(int32_t mode) {
   initialized_.store(InitState::Pending, std::memory_order_release);
 }
 
+std::vector<std::string> XLiveAPI::SavedServers() const {
+  std::lock_guard<std::mutex> lock(g_api_address_mutex);
+  return ParseDelimitedList(cvars::api_list, 10);
+}
+
+void XLiveAPI::ResetServerSettings(const std::string& address, bool use_upnp) {
+  std::lock_guard<std::mutex> lock(g_api_address_mutex);
+  const std::string server =
+      net::NormalizeApiAddress(address, default_public_server_);
+
+  std::vector<std::string> servers = ParseDelimitedList(cvars::api_list, 10);
+  if (std::find(servers.begin(), servers.end(), server) == servers.end()) {
+    if (servers.size() >= 10) {
+      servers.pop_back();
+    }
+    servers.push_back(server);
+  }
+
+  OVERRIDE_PERSIST_CVar(api_address, std::string, server);
+  OVERRIDE_PERSIST_CVar(api_list, std::string, BuildCSVFromVector(servers));
+  OVERRIDE_PERSIST_bool(upnp, use_upnp);
+
+  if (cvars::network_enabled) {
+    initialized_.store(InitState::Pending, std::memory_order_release);
+  }
+}
+
 bool XLiveAPI::SelectNetworkMode(uint32_t mode, bool update_desired) {
   if (init_controller_.IsShutdownRequested()) {
     return false;

@@ -140,6 +140,8 @@ class EmulatorWindow {
   // Saves network_mode (0 offline, 1 System Link, 2 Xbox Live) for the next
   // launch. Does nothing while a title is running.
   void SetNetworkMode(int32_t mode);
+  // The same, for the netplay server and UPnP.
+  void SetNetplayServer(const std::string& address, bool use_upnp);
 
  private:
   class EmulatorWindowListener final : public ui::WindowListener,
