@@ -339,12 +339,37 @@ aaudio_data_callback_result_t AAudioAudioDriver::AudioCallback(
 
   if (driver->rate_reset_.exchange(false, std::memory_order_acquire)) {
     driver->rate_ = 1.0f;
+    driver->backlog_drain_.consecutive_high_frames = 0;
   }
 
   // Lock-free SPSC queue depth read (acquire pairs with SubmitFrame release).
   const uint32_t w = driver->ring_write_.load(std::memory_order_acquire);
-  const uint32_t r = driver->ring_read_.load(std::memory_order_relaxed);
-  const uint32_t depth_now = w - r;
+  uint32_t r = driver->ring_read_.load(std::memory_order_relaxed);
+  uint32_t depth_now = w - r;
+
+  const uint32_t target_depth =
+      driver->target_queue_depth_.load(std::memory_order_relaxed);
+  const uint32_t high_drain_depth = xendroid::ComputeAAudioHighDrainDepth(
+      kHighQueueDrainDepth, target_depth);
+  const uint32_t callback_frames =
+      numFrames > 0 ? static_cast<uint32_t>(numFrames) : 0;
+  // Persistent backlog drain (azahar@18c7ff1): if the ring stays above
+  // high_drain_depth + 2 continuously for ~1 s, drop excess blocks down to
+  // kept_blocks and arm the existing post-stall ramp (kPostStallRampFrames)
+  // to avoid clicks. RT-safe: no mutex, no allocation.
+  const xendroid::AAudioBacklogDrainDecision backlog_drop =
+      xendroid::StepAAudioPersistentBacklogDrain(
+          driver->backlog_drain_, depth_now, high_drain_depth, target_depth,
+          kRateControlDepth, callback_frames, driver->frame_frequency_);
+  if (backlog_drop.drop_blocks > 0) {
+    r += backlog_drop.drop_blocks;
+    driver->ring_read_.store(r, std::memory_order_release);
+    depth_now = w - r;
+    driver->fade_request_.store(true, std::memory_order_release);
+    driver->stat_backlog_drops_.fetch_add(1, std::memory_order_relaxed);
+    driver->stat_backlog_blocks_.fetch_add(backlog_drop.drop_blocks,
+                                           std::memory_order_relaxed);
+  }
 
   // Dynamic rate control:
   // - Below kRateControlDepth (3 blocks): bend pitch down toward 0.90x instead
@@ -353,9 +378,6 @@ aaudio_data_callback_result_t AAudioAudioDriver::AudioCallback(
   //   adaptive target): gently drain backlog at 1.005x (+8.6 cents).
   float rate_target = 1.0f;
   if (cvars::apu_aaudio_dynamic_rate) {
-    const uint32_t high_drain_depth = xendroid::ComputeAAudioHighDrainDepth(
-        kHighQueueDrainDepth,
-        driver->target_queue_depth_.load(std::memory_order_relaxed));
     if (depth_now < kRateControlDepth) {
       rate_target =
           std::max(0.90f, 1.0f - 0.05f * float(kRateControlDepth - depth_now));
@@ -404,9 +426,10 @@ aaudio_data_callback_result_t AAudioAudioDriver::AudioCallback(
     }
   }
 
-  // One tick per block consumed, so pacing holds when the callback size is
-  // not a whole block. Tick once on underrun to keep the guest engine running.
-  uint32_t releases = result.blocks;
+  // One tick per block consumed (plus any persistent-backlog blocks dropped), so
+  // pacing holds when the callback size is not a whole block. Tick once on
+  // underrun to keep the guest engine running.
+  uint32_t releases = result.blocks + backlog_drop.drop_blocks;
   if (releases == 0 && result.gaps) {
     releases = 1;
   }
@@ -485,6 +508,10 @@ void AAudioAudioDriver::LogAndResetStats() {
       stat_callback_us_sum_.exchange(0, std::memory_order_relaxed);
   const uint32_t callback_us_max =
       stat_callback_us_max_.exchange(0, std::memory_order_relaxed);
+  const uint64_t backlog_drops =
+      stat_backlog_drops_.exchange(0, std::memory_order_relaxed);
+  const uint64_t backlog_blocks =
+      stat_backlog_blocks_.exchange(0, std::memory_order_relaxed);
   const uint64_t played = (callbacks - gaps) * host_block_samples_;
 
   int32_t xruns = -1;
@@ -497,7 +524,7 @@ void AAudioAudioDriver::LogAndResetStats() {
 
   XELOGI(
       "AAudio: {} cb, {} gaps ({:.1f}%), queue avg {:.2f} max {} min {}, rate "
-      "{:.3f}, xruns {}, clipped {} ({:.3f}%), callback {:.0f} us avg {} max{}",
+      "{:.3f}, xruns {}, clipped {} ({:.3f}%), callback {:.0f} us avg {} max{}{}{}",
       callbacks, gaps, 100.0 * double(gaps) / double(callbacks),
       double(depth_sum) / double(callbacks), depth_max,
       depth_min == UINT32_MAX ? 0 : depth_min,
@@ -505,6 +532,9 @@ void AAudioAudioDriver::LogAndResetStats() {
       clipped,
       played ? 100.0 * double(clipped) / double(played) : 0.0,
       double(callback_us_sum) / double(callbacks), callback_us_max,
+      backlog_drops ? fmt::format(", {} backlog drops ({} blk)", backlog_drops,
+                                  backlog_blocks)
+                    : "",
       odd_frames ? fmt::format(", UNEXPECTED framesPerCallback {}", odd_frames)
                  : "");
 }

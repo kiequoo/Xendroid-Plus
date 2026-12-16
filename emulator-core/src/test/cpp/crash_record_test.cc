@@ -153,6 +153,46 @@ static void NoPathRecordsNothing(const std::string& dir) {
   assert(Read(path).empty());
 }
 
+static void MirrorPathWorksBothWithAndWithoutPrimaryAndTruncates(
+    const std::string& dir) {
+  const std::string mirror = dir + "/last-native-crash.txt";
+  const std::string primary = dir + "/run-6.fatal";
+  // Pre-seed mirror with stale text to verify O_TRUNC replaces it.
+  if (FILE* file = std::fopen(mirror.c_str(), "wb")) {
+    std::fputs("stale previous run crash line that should be truncated\n", file);
+    std::fclose(file);
+  }
+  std::remove(primary.c_str());
+  const pid_t child1 = fork();
+  assert(child1 >= 0);
+  if (child1 == 0) {
+    prctl(PR_SET_NAME, "mirror-only", 0, 0, 0);
+    xe::SetCrashRecordPath("");
+    xe::SetCrashMirrorPath(mirror.c_str());
+    assert(xe::HasCrashOutputPath());
+    xe::RecordNativeCrash(SIGSEGV, SEGV_ACCERR, 0x42, 0x1234);
+    _exit(0);
+  }
+  int status = 0;
+  waitpid(child1, &status, 0);
+  const std::string m1 = Read(mirror);
+  assert(m1.rfind("native crash: SIGSEGV (SEGV_ACCERR) at 0x0000000000000042, thread 'mirror-only', pc ", 0) == 0);
+  assert(m1.find("stale previous") == std::string::npos);
+
+  const pid_t child2 = fork();
+  assert(child2 >= 0);
+  if (child2 == 0) {
+    prctl(PR_SET_NAME, "both-paths", 0, 0, 0);
+    xe::SetCrashRecordPath(primary.c_str());
+    xe::SetCrashMirrorPath(mirror.c_str());
+    xe::RecordNativeCrash(SIGBUS, BUS_ADRERR, 0x88, 0x5678);
+    _exit(0);
+  }
+  waitpid(child2, &status, 0);
+  assert(Read(primary).rfind("native crash: SIGBUS (BUS_ADRERR) at 0x0000000000000088, thread 'both-paths', pc ", 0) == 0);
+  assert(Read(mirror) == Read(primary));
+}
+
 int main(int argc, char** argv) {
   assert(argc == 2);
   const std::string dir = argv[1];
@@ -164,6 +204,7 @@ int main(int argc, char** argv) {
   TheCoresOwnWordsWin(dir);
   OnlyTheFirstFaultIsRecorded(dir);
   NoPathRecordsNothing(dir);
+  MirrorPathWorksBothWithAndWithoutPrimaryAndTruncates(dir);
   std::puts("crash_record_test: ok");
   return 0;
 }

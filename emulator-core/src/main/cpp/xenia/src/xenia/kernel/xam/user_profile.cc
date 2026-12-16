@@ -10,13 +10,25 @@
 #include "xenia/kernel/xam/user_profile.h"
 
 #include "third_party/fmt/include/fmt/format.h"
+#include "xenia/emulator.h"
+#include "xenia/kernel/XLiveAPI.h"
 #include "xenia/kernel/kernel_state.h"
+#include "xenia/kernel/util/friends_util.h"
+#include "xenia/kernel/util/presence_string_builder.h"
 #include "xenia/kernel/util/shim_utils.h"
+#include "xenia/kernel/util/xlast.h"
 #include "xenia/kernel/xam/xdbf/gpd_info.h"
+
+DECLARE_bool(live_signin);
+DECLARE_bool(network_enabled);
 
 namespace xe {
 namespace kernel {
 namespace xam {
+
+static_assert(static_cast<int32_t>(NETWORK_MODE::XBOXLIVE) ==
+                  kNetworkModeXboxLive,
+              "NETWORK_MODE::XBOXLIVE mismatch");
 
 UserProfile::UserProfile(const uint64_t xuid,
                          const X_XAMACCOUNTINFO* account_info)
@@ -37,6 +49,35 @@ UserProfile::UserProfile(const uint64_t xuid,
   // present.
   LoadProfileIcon(XTileType::kPersonalGamerTile);
   LoadProfileIcon(XTileType::kPersonalGamerTileSmall);
+}
+
+void UserProfile::LoadFriends() {
+  const auto xam_state = kernel_state()->xam_state();
+
+  if (!xam_state) {
+    return;
+  }
+
+  friends_.clear();
+
+  xam_state->friends_manager()->AddFriends(xuid_, ParseFriendsXUIDs());
+
+  xam_state->friends_manager()->AddDummyFriends(
+      xuid_, kernel_state()->GetXboxLiveAPI()->GetDummyFriendsCount());
+}
+
+bool UserProfile::EffectiveLiveSignin() {
+  return ResolveEffectiveLiveSignin(cvars::live_signin, cvars::network_enabled,
+                                    XLiveAPI::GetCurrentNetworkMode());
+}
+
+bool UserProfile::IsSignedInToLive() const {
+  return signin_state() == X_USER_SIGNIN_STATE::SignedInToLive;
+}
+
+X_USER_SIGNIN_STATE UserProfile::signin_state() const {
+  return EffectiveLiveSignin() ? X_USER_SIGNIN_STATE::SignedInToLive
+                               : X_USER_SIGNIN_STATE::SignedInLocally;
 }
 
 GpdInfo* UserProfile::GetGpd(const uint32_t title_id) {
@@ -209,6 +250,59 @@ bool UserProfile::WriteGpd(const uint32_t title_id) {
                   &written_bytes);
   file->Destroy();
   return true;
+}
+
+bool UserProfile::RemoveGpd(const uint32_t title_id) {
+  auto it = games_gpd_.find(title_id);
+  if (it == games_gpd_.end()) {
+    return false;
+  }
+
+  const std::string mounted_path =
+      fmt::format("User_{:016X}:\\{:08X}.gpd", xuid_, title_id);
+
+  if (!kernel_state()->file_system()->DeletePath(mounted_path)) {
+    return false;
+  }
+
+  games_gpd_.erase(it);
+  return true;
+}
+
+void UserProfile::SetSelfInvite(X_INVITE_INFO invite_info) {
+  self_invite = invite_info;
+}
+
+std::u16string UserProfile::GetPresenceString() const {
+  return online_presence_desc_;
+}
+
+std::optional<object_ref<XSession>> UserProfile::FindValidInviteSession() {
+  object_ref<XSession> valid_session = nullptr;
+
+  for (const auto& session : GetOwnedSessions()) {
+    if (session->IsHost() && session->IsCreated() &&
+        session->IsXboxLiveSession() && session->IsInvitesEnabled() &&
+        session->GetMembersCount()) {
+      if (session->IsJoinInProgressEnabled()) {
+        valid_session = session;
+      } else if (!session->IsSessionStarted() || session->IsSessionEnded()) {
+        valid_session = session;
+      }
+
+      if (valid_session) {
+        if (session->GetTotalMaxSlots() > valid_session->GetTotalMaxSlots()) {
+          valid_session = session;
+        }
+      }
+    }
+  }
+
+  if (!valid_session) {
+    return std::nullopt;
+  }
+
+  return valid_session;
 }
 
 }  // namespace xam

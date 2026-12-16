@@ -464,6 +464,25 @@ static const Quirk kQuirks[] = {
     // times (POCO F7, HyperOS, 2026-10-07).
     {0x4541098E, "vulkan_allow_present_mode_mailbox", false,
      "presentation stalls with the mailbox mode after minutes"},
+    // Crysis 1 (0x45410968) and Crysis 2 (0x454108E3) share the CryENGINE 3
+    // integer HDR resolve/sampling pipeline and GPU-populated texture pools
+    // documented above for Crysis 3 (#212).
+    {0x45410968, "accurate_resolve_number_formats", true,
+     "resolve shaders that pack integer destinations"},
+    {0x45410968, "resolve_copy_dest_number_packing", true,
+     "resolves honour their integer destinations"},
+    {0x45410968, "texture_integer_num_format", true,
+     "integer texture fetches return integers"},
+    {0x45410968, "shared_memory_preserve_gpu_writes", true,
+     "CPU writes keep the GPU's data in their pages"},
+    {0x454108E3, "accurate_resolve_number_formats", true,
+     "resolve shaders that pack integer destinations"},
+    {0x454108E3, "resolve_copy_dest_number_packing", true,
+     "resolves honour their integer destinations"},
+    {0x454108E3, "texture_integer_num_format", true,
+     "integer texture fetches return integers"},
+    {0x454108E3, "shared_memory_preserve_gpu_writes", true,
+     "CPU writes keep the GPU's data in their pages"},
     // Rise of the Tomb Raider resolves its HDR scene (k_16_16_16_16 in the
     // EDRAM) to a signed k_16_16_16_16 with exponent bias -5 and samples it
     // signed with exponent adjustment +5: packed as an unsigned fraction, the
@@ -585,6 +604,27 @@ static const Quirk kQuirks[] = {
     // Dead or Alive Xtreme 2: CPU reads back pages written by GPU resolves.
     {0x544307D2, "clear_memory_page_state", true,
      "garbled character select and intro"},
+    // 2014 FIFA World Cup Brazil / FIFA 14: the pitch/stands light map is
+    // built on the CPU from resolves; disabling UMA read-watch defers copies
+    // avoids stale yellow/dashed bands.
+    {0x454109D4, "readback_resolve_uma_read_watch", false,
+     "pitch tinted yellow with dark bands from a stale light map"},
+    // FIFA 17, 18 and 19 (Ignite engine): immediate resolve copy keeps the
+    // CPU-built pitch/stands/crowd light map lit instead of near black.
+    {0x454109F4, "readback_resolve_uma_read_watch", false,
+     "pitch and stands near black from an unlit light map"},
+    {0x454109F8, "readback_resolve_uma_read_watch", false,
+     "pitch and stands near black from an unlit light map"},
+    {0x454109F9, "readback_resolve_uma_read_watch", false,
+     "pitch and stands near black from an unlit light map"},
+    // PES 2017 & 2018 (Fox Engine): player kits render as black silhouettes
+    // without immediate resolve readback.
+    {0x4A3007D1, "readback_resolve_uma_read_watch", false,
+     "player kits render as black silhouettes without immediate resolve readback"},
+    {0x4B4E0861, "readback_resolve_uma_read_watch", false,
+     "player kits render as black silhouettes without immediate resolve readback"},
+    {0x4A3007D3, "readback_resolve_uma_read_watch", false,
+     "player kits render as black silhouettes without immediate resolve readback"},
     // FIFA 16: stadium shadow mask readback requires fast resolve copy to RAM.
     {0x454109EE, "readback_resolve", "fast", "half of the pitch black"},
     // FIFA Street (2012): indoor pitch surfaces render with green/black colors

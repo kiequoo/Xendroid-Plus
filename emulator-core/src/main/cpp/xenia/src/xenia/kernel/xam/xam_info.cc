@@ -7,6 +7,8 @@
  ******************************************************************************
  */
 
+#include <filesystem>
+#include <system_error>
 #include <thread>
 
 #include "xenia/base/clock.h"
@@ -21,6 +23,8 @@
 #include "xenia/kernel/user_module.h"
 #include "xenia/kernel/util/shim_utils.h"
 #include "xenia/kernel/xam/xam.h"
+#include "xenia/kernel/xam/xam_live_hive.h"
+#include "xenia/kernel/xam/xam_loader_util.h"
 #include "xenia/kernel/xam/xam_module.h"
 #include "xenia/kernel/xam/xam_private.h"
 #include "xenia/kernel/xboxkrnl/xboxkrnl_error.h"
@@ -84,30 +88,153 @@ DECLARE_XAM_EXPORT1(XamFeatureEnabled, kNone, kImplemented);
 dword_result_t XamGetStagingMode_entry() { return cvars::staging_mode; }
 DECLARE_XAM_EXPORT1(XamGetStagingMode, kNone, kStub);
 
-// Empty stub schema binary.
-uint8_t schema_bin[] = {
-    0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
-    0x00, 0x00, 0x00, 0x00, 0x2C, 0x00, 0x00, 0x00, 0x2C, 0x00, 0x00,
-    0x00, 0x2C, 0x00, 0x00, 0x00, 0x04, 0x00, 0x00, 0x00, 0x2C, 0x00,
-    0x00, 0x00, 0x00, 0x00, 0x2C, 0x00, 0x00, 0x00, 0x00, 0x00, 0x18,
-};
-
 dword_result_t XamGetOnlineSchema_entry() {
-  static uint32_t schema_guest = 0;
-
-  if (!schema_guest) {
-    schema_guest =
-        kernel_state()->memory()->SystemHeapAlloc(8 + sizeof(schema_bin));
-    auto schema = kernel_state()->memory()->TranslateVirtual(schema_guest);
-    std::memcpy(schema + 8, schema_bin, sizeof(schema_bin));
-    xe::store_and_swap<uint32_t>(schema + 0, schema_guest + 8);
-    xe::store_and_swap<uint32_t>(schema + 4, sizeof(schema_bin));
-  }
-
-  // return pointer to the schema ptr/schema size struct
-  return schema_guest;
+  return kernel_state()->xam_state()->GetOnlineSchemaAddress();
 }
 DECLARE_XAM_EXPORT1(XamGetOnlineSchema, kNone, kImplemented);
+
+template <typename Query>
+static uint32_t CompleteLiveHiveQuery(Query query, uint32_t overlapped_ptr) {
+  if (!overlapped_ptr) {
+    return query();
+  }
+
+  kernel_state()->CompleteOverlappedDeferredEx(
+      [query](uint32_t& extended_error, uint32_t& length) -> X_RESULT {
+        extended_error = query();
+        length = 0;
+        return X_ERROR_SUCCESS;
+      },
+      overlapped_ptr);
+
+  return X_E_PENDING;
+}
+
+static uint32_t QueryLiveHiveA(const char* name, char* value,
+                               uint32_t value_size, uint32_t overlapped_ptr) {
+  if (!name || !value || !value_size) {
+    return X_E_INVALIDARG;
+  }
+
+  auto query = [name = std::string(name), value, value_size]() -> uint32_t {
+    std::memset(value, 0, value_size);
+
+    const auto data = GetLiveHiveValue(name);
+
+    if (!data) {
+      XELOGI("Unknown Live hive value: {}", name);
+      return X_S_FALSE;
+    }
+
+    if (value_size < data->size() + 1) {
+      return X_E_INSUFFICIENT_BUFFER;
+    }
+
+    xe::string_util::copy_truncating(value, *data, value_size);
+
+    return X_E_SUCCESS;
+  };
+
+  return CompleteLiveHiveQuery(std::move(query), overlapped_ptr);
+}
+
+// value_size is in characters.
+static uint32_t QueryLiveHiveW(const char16_t* name, char16_t* value,
+                               uint32_t value_size, uint32_t overlapped_ptr) {
+  if (!name || !value || !value_size) {
+    return X_E_INVALIDARG;
+  }
+
+  const std::string native_name =
+      xe::to_utf8(xe::string_util::read_u16string_and_swap(name));
+
+  auto query = [native_name, value, value_size]() -> uint32_t {
+    std::memset(value, 0, value_size * sizeof(char16_t));
+
+    const auto data = GetLiveHiveValue(native_name);
+
+    if (!data) {
+      XELOGI("Unknown Live hive value: {}", native_name);
+      return X_S_FALSE;
+    }
+
+    const std::u16string data_u16 = xe::to_utf16(*data);
+
+    if (value_size < data_u16.size() + 1) {
+      return X_E_INSUFFICIENT_BUFFER;
+    }
+
+    xe::string_util::copy_and_swap_truncating(value, data_u16, value_size);
+
+    return X_E_SUCCESS;
+  };
+
+  return CompleteLiveHiveQuery(std::move(query), overlapped_ptr);
+}
+
+dword_result_t XamQueryLiveHiveA_entry(
+    lpstring_t feature_name, lpstring_t value_ptr, dword_t value_buffer_size,
+    pointer_t<XAM_OVERLAPPED> overlapped_ptr) {
+  return QueryLiveHiveA(feature_name, value_ptr, value_buffer_size,
+                        overlapped_ptr.guest_address());
+}
+DECLARE_XAM_EXPORT1(XamQueryLiveHiveA, kMisc, kImplemented);
+
+dword_result_t XamQueryLiveHiveW_entry(
+    lpu16string_t feature_name, lpu16string_t value_ptr,
+    dword_t value_buffer_size, pointer_t<XAM_OVERLAPPED> overlapped_ptr) {
+  return QueryLiveHiveW(feature_name, value_ptr, value_buffer_size,
+                        overlapped_ptr.guest_address());
+}
+DECLARE_XAM_EXPORT1(XamQueryLiveHiveW, kMisc, kImplemented);
+
+dword_result_t XamGetLiveHiveValueA_entry(
+    lpstring_t feature_name, lpstring_t value_ptr, dword_t value_buffer_size,
+    dword_t unk, pointer_t<XAM_OVERLAPPED> overlapped_ptr) {
+  return QueryLiveHiveA(feature_name, value_ptr, value_buffer_size,
+                        overlapped_ptr.guest_address());
+}
+DECLARE_XAM_EXPORT1(XamGetLiveHiveValueA, kMisc, kImplemented);
+
+dword_result_t XamGetLiveHiveValueW_entry(
+    lpu16string_t feature_name, lpu16string_t value_ptr,
+    dword_t value_buffer_size, dword_t unk,
+    pointer_t<XAM_OVERLAPPED> overlapped_ptr) {
+  return QueryLiveHiveW(feature_name, value_ptr, value_buffer_size,
+                        overlapped_ptr.guest_address());
+}
+DECLARE_XAM_EXPORT1(XamGetLiveHiveValueW, kMisc, kImplemented);
+
+dword_result_t XamGetErrorStringFromWebService_entry(
+    dword_t status_code_desc_address, dword_t buffer_size, dword_t status_code,
+    pointer_t<XAM_OVERLAPPED> overlapped_ptr) {
+  if (!status_code_desc_address || !buffer_size || !status_code) {
+    return X_E_INVALIDARG;
+  }
+
+  char16_t* status_code_desc_ptr =
+      kernel_state()->memory()->TranslateVirtual<char16_t*>(
+          status_code_desc_address);
+
+  auto run = [=](uint32_t& extended_error, uint32_t& length) -> X_RESULT {
+    length = 0;
+    extended_error = X_E_SUCCESS;
+
+    std::memset(status_code_desc_ptr, 0, buffer_size);
+
+    return X_E_SUCCESS;
+  };
+
+  if (!overlapped_ptr) {
+    uint32_t extended_error = 0;
+    uint32_t length = 0;
+    return run(extended_error, length);
+  }
+
+  kernel_state()->CompleteOverlappedDeferredEx(run, overlapped_ptr);
+  return X_ERROR_IO_PENDING;
+}
+DECLARE_XAM_EXPORT1(XamGetErrorStringFromWebService, kMisc, kStub);
 
 dword_result_t keXamBuildResourceLocator(uint64_t module,
                                          const std::u16string& container,
@@ -207,7 +334,25 @@ dword_result_t XamGetCachedTitleName_entry(dword_t title_id,
     return X_ERROR_INVALID_PARAMETER;
   }
 
-  assert_false(title_id != kernel_state()->title_id());
+  if (title_id != kernel_state()->title_id()) {
+    if (const auto profile = kernel_state()->xam_state()->GetUserProfile(0u);
+        profile) {
+      const auto title =
+          kernel_state()->xam_state()->user_tracker()->GetUserTitleInfo(
+              profile->xuid(), title_id);
+      if (title) {
+        xe::string_util::copy_and_swap_truncating(
+            title_name_ptr, title->title_name,
+            std::min<uint32_t>(buffer_count,
+                               static_cast<uint32_t>(title->title_name.size() + 1)));
+        *title_name_length_ptr =
+            static_cast<uint32_t>(title->title_name.size() + 1);
+        return buffer_count < title->title_name.size() + 1
+                   ? X_ERROR_INSUFFICIENT_BUFFER
+                   : X_ERROR_SUCCESS;
+      }
+    }
+  }
 
   std::u16string title_name = xe::to_utf16(
       kernel_state()->emulator()->game_info_database()->GetTitleName());
@@ -222,13 +367,52 @@ dword_result_t XamGetCachedTitleName_entry(dword_t title_id,
 }
 DECLARE_XAM_EXPORT1(XamGetCachedTitleName, kNone, kImplemented);
 
+dword_result_t XamReadString_entry(dword_t title_id, qword_t id,
+                                   dword_t user_index, dword_t string_out_ptr,
+                                   lpdword_t string_size_ptr,
+                                   pointer_t<XAM_OVERLAPPED> overlapped_ptr) {
+  if (!string_out_ptr || id == 0xFFFF) {
+    return X_E_INVALIDARG;
+  }
+
+  if (!string_size_ptr) {
+    return X_E_INSUFFICIENT_BUFFER;
+  }
+
+  auto run = [=](uint32_t& extended_error, uint32_t& length) -> X_RESULT {
+    X_STATUS result = X_ERROR_SUCCESS;
+
+    // 584111F7 reads leaderboard strings
+    const std::u16string localized_string = xe::to_utf16(
+        kernel_state()->emulator()->game_info_database()->GetLocalizedString(
+            static_cast<uint32_t>(id)));
+
+    const size_t str_buffer_size = *string_size_ptr;
+
+    char16_t* str_buffer =
+        kernel_memory()->TranslateVirtual<char16_t*>(string_out_ptr);
+
+    xe::string_util::copy_and_swap_truncating(str_buffer, localized_string,
+                                              str_buffer_size);
+
+    extended_error = X_HRESULT_FROM_WIN32(result);
+    length = 0;
+
+    return result;
+  };
+
+  if (!overlapped_ptr) {
+    uint32_t extended_error = 0, length = 0;
+    return run(extended_error, length);
+  }
+
+  kernel_state()->CompleteOverlappedDeferredEx(run, overlapped_ptr);
+  return X_ERROR_IO_PENDING;
+}
+DECLARE_XAM_EXPORT1(XamReadString, kNone, kImplemented);
+
 dword_result_t XamGetSystemVersion_entry() {
-  // eh, just picking one. If we go too low we may break new games, but
-  // this value seems to be used for conditionally loading symbols and if
-  // we pretend to be old we have less to worry with implementing.
-  // 0x200A3200
-  // 0x20096B00
-  return 0;
+  return kernel_state()->GetKernelVersion()->GetPackedVersion();
 }
 DECLARE_XAM_EXPORT1(XamGetSystemVersion, kNone, kStub);
 
@@ -319,42 +503,55 @@ dword_result_t XamLoaderGetLaunchData_entry(lpvoid_t buffer_ptr,
 }
 DECLARE_XAM_EXPORT1(XamLoaderGetLaunchData, kNone, kSketchy);
 
-void XamLoaderLaunchTitle_entry(lpstring_t raw_name_ptr, dword_t flags) {
+void XamLoaderLaunchTitle_entry(lpstring_t raw_name_ptr, dword_t flags,
+                                const ppc_context_t& ctx) {
   // Unowned, this frame never unwinds.
   auto* xam = kernel_state()->GetKernelModule<XamModule>("xam.xex").get();
 
   auto& loader_data = xam->loader_data();
   loader_data.launch_flags = flags;
 
-  // A null or empty path means exit to dashboard.
-  const std::string path = raw_name_ptr ? raw_name_ptr.value() : std::string();
-  if (!path.empty()) {
-    loader_data.launch_data_present = true;
+  // In the Xbox 360 XDK:
+  // - nullptr / small-integer sentinels (< 0x10000) == XLAUNCH_KEYWORD_DASH
+  //   -> exit to dashboard.
+  // - Non-null empty string "" == XLAUNCH_KEYWORD_DEFAULT_APP -> relaunch the
+  //   current title's default executable (used e.g. by Red Dead Redemption).
+  const uint32_t raw_name_addr = raw_name_ptr.guest_address();
+  const std::string raw_name =
+      (raw_name_ptr && raw_name_addr >= 0x10000u) ? raw_name_ptr.value()
+                                                  : std::string();
+  const std::string last_launch_utf8 =
+      xe::path_to_utf8(kernel_state()->emulator()->last_launch_path());
+  const std::string& base_host =
+      !loader_data.host_path.empty() ? loader_data.host_path : last_launch_utf8;
+  bool has_default_xex_sibling = false;
+  if (raw_name_addr >= 0x10000u && raw_name.empty() &&
+      IsXexExtension(base_host)) {
+    std::error_code ec;
+    has_default_xex_sibling = std::filesystem::exists(
+        xe::to_path(base_host).parent_path() / "default.xex", ec);
+  }
 
-    std::filesystem::path host_path = loader_data.host_path;
-    std::string launch_path = xe::path_to_utf8(path);
+  const auto resolved = ResolveLaunchTitleTarget(
+      raw_name_addr, raw_name, loader_data.host_path, last_launch_utf8,
+      has_default_xex_sibling);
 
-    XELOGI("XamLoaderLaunchTitle: original host_path={}, launch_path={}",
-           loader_data.host_path, launch_path);
+  const uint32_t caller_lr = ctx.value() ? static_cast<uint32_t>(ctx->lr) : 0u;
+  const uint32_t caller_sp =
+      ctx.value() ? static_cast<uint32_t>(ctx->r[1]) : 0u;
+  XELOGI(
+      "XamLoaderLaunchTitle: raw_name_addr={:08X}, raw_name='{}', flags={:08X}, "
+      "lr={:08X}, sp={:08X}, launch_data_size={}, resolved_host='{}', "
+      "resolved_module='{}'",
+      raw_name_addr, raw_name, flags.value(), caller_lr, caller_sp,
+      loader_data.launch_data.size(), resolved.host_path,
+      resolved.launch_module);
 
-    // Remove common guest path prefixes (case-insensitive since Xbox
-    // paths are case-insensitive, games may pass e.g. "GAME:\")
-    auto remove_prefix = [&launch_path](std::string_view prefix) {
-      if (xe::utf8::starts_with_case(launch_path, prefix)) {
-        launch_path = launch_path.substr(prefix.length());
-      }
-    };
-    remove_prefix("game:\\");
-    remove_prefix("d:\\");
+  if (resolved.action != LaunchTitleAction::kExitToDashboard) {
+    loader_data.launch_data_present = !loader_data.launch_data.empty();
 
-    if (host_path.extension() == ".xex") {
-      host_path.remove_filename();
-      host_path = host_path / launch_path;
-      launch_path = "";
-    }
-
-    XELOGI("XamLoaderLaunchTitle: normalized host_path={}, launch_path={}",
-           xe::path_to_utf8(host_path), launch_path);
+    std::filesystem::path host_path = xe::to_path(resolved.host_path);
+    std::string launch_path = resolved.launch_module;
 
     // Handle title launch in-process via full Shutdown/Setup cycle. Disabled
     // on macOS — pthread_cancel there doesn't run C++ destructors, so
@@ -440,7 +637,10 @@ void XamLoaderLaunchTitle_entry(lpstring_t raw_name_ptr, dword_t flags) {
     kernel_state()->TerminateTitle();  // Does not return.
   }
 
-  XELOGI("XamLoaderLaunchTitle: game requested exit to dashboard");
+  XELOGI(
+      "XamLoaderLaunchTitle: game requested exit to dashboard "
+      "(raw_name_addr={:08X}, flags={:08X})",
+      raw_name_addr, flags.value());
   kernel_state()->ExitToDashboard();
 }
 DECLARE_XAM_EXPORT1(XamLoaderLaunchTitle, kNone, kSketchy);
@@ -463,7 +663,7 @@ uint32_t XamAllocImpl(uint32_t flags, uint32_t size,
   uint32_t ptr = kernel_state()->memory()->SystemHeapAlloc(size);
   *out_ptr = ptr;
 
-  return X_ERROR_SUCCESS;
+  return ptr ? X_ERROR_SUCCESS : 0x8007000E;
 }
 
 dword_result_t XamAlloc_entry(dword_t flags, dword_t size, lpdword_t out_ptr) {
@@ -506,13 +706,6 @@ dword_result_t XamFree_entry(lpdword_t ptr) {
   return X_ERROR_SUCCESS;
 }
 DECLARE_XAM_EXPORT1(XamFree, kMemory, kImplemented);
-
-dword_result_t XamQueryLiveHiveW_entry(lpu16string_t name, lpvoid_t out_buf,
-                                       dword_t out_size,
-                                       dword_t type /* guess */) {
-  return X_STATUS_INVALID_PARAMETER_1;
-}
-DECLARE_XAM_EXPORT1(XamQueryLiveHiveW, kNone, kStub);
 
 // http://www.noxa.org/blog/2011/02/28/building-an-xbox-360-emulator-part-3-feasibilityos/
 // http://www.noxa.org/blog/2011/08/13/building-an-xbox-360-emulator-part-5-xex-files/
@@ -855,6 +1048,22 @@ void XamGetActiveDashAppInfo_entry(pointer_t<X_DASH_APP_INFO> dash_app) {
 }
 DECLARE_XAM_EXPORT1(XamGetActiveDashAppInfo, kNone, kImplemented);
 
+dword_result_t XamGetDashBackstackData_entry(
+    pointer_t<X_DASH_BACKSTACK_DATA> backstack_data, lpdword_t count) {
+  auto xam_state_ = kernel_state()->xam_state();
+  uint32_t total = xam_state_->dash_backstack_nodes_count_;
+  if (total) {
+    if (*count <= total) {
+      total = *count;
+    }
+    std::memcpy(backstack_data, &xam_state_->dash_backstack_data_,
+                sizeof(X_DASH_BACKSTACK_DATA) * total);
+    xam_state_->dash_backstack_nodes_count_ = 0;
+  }
+  return X_ERROR_SUCCESS;
+}
+DECLARE_XAM_EXPORT1(XamGetDashBackstackData, kNone, kImplemented);
+
 void XampWebInstrumentationSetProfileCounts_entry(dword_t live_profiles,
                                                   dword_t local_profiles,
                                                   dword_t adult_profiles,
@@ -932,6 +1141,42 @@ dword_result_t XamLookupCommonStringByIndex_entry(dword_t string_index) {
   return 0;
 }
 DECLARE_XAM_EXPORT1(XamLookupCommonStringByIndex, kNone, kImplemented);
+
+// Borderlands: GOTY and other UE3 titles call XamCacheOpenFile (0x2B4).
+// Leaving it undefined makes A64 UndefinedCallExtern return 0 (SUCCESS),
+// causing the title to treat an uninitialized output handle as valid and
+// terminate its worker/process. Return a non-zero, negative error code so
+// both Win32 (ret != 0) and NTSTATUS/HRESULT (ret < 0) callers cleanly fall
+// back without a cache file.
+dword_result_t XamCacheOpenFile_entry() {
+  return X_STATUS_OBJECT_NAME_NOT_FOUND;
+}
+DECLARE_XAM_EXPORT1(XamCacheOpenFile, kNone, kStub);
+
+dword_result_t XamCacheCloseFile_entry() {
+  return X_ERROR_SUCCESS;
+}
+DECLARE_XAM_EXPORT1(XamCacheCloseFile, kNone, kStub);
+
+dword_result_t XamLogLocalizationEtx_entry(dword_t error_code, dword_t unk) {
+  if (error_code == 0x80300034) {
+    return X_ERROR_SUCCESS;
+  } else if (error_code == 0x80300035) {
+    return X_ERROR_SUCCESS;
+  }
+  return X_E_NOT_IMPLEMENTED;
+}
+DECLARE_XAM_EXPORT1(XamLogLocalizationEtx, kNone, kStub);
+
+dword_result_t XamUpdateGetBaseSystemVersion_entry() {
+  return kBaseKernelBuildVersion;
+}
+DECLARE_XAM_EXPORT1(XamUpdateGetBaseSystemVersion, kNone, kStub);
+
+dword_result_t XamUpdateGetCurrentSystemVersion_entry() {
+  return kernel_state()->GetKernelVersion()->build.get();
+}
+DECLARE_XAM_EXPORT1(XamUpdateGetCurrentSystemVersion, kNone, kStub);
 
 }  // namespace xam
 }  // namespace kernel

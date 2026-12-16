@@ -6272,6 +6272,17 @@ struct ZeroFGIndependentPresenter::Impl {
       }
       // No pending driver query on B. Retain ownership, fail open, then
       // explicitly drain B in shutdown before recycling these resources.
+      // Say why this slot has nothing to observe, for the next report.
+      XELOGW(
+          "ZeroFGC0: capture slot {} source={} has no observable sync_fd: "
+          "can_signal={} export_result={} export_failures={} poll_errors={} "
+          "recreate_pending={}",
+          i, residency.source_id.load(),
+          residency.completion.can_signal_sync_fd(),
+          static_cast<int>(residency.completion.last_export_result()),
+          capture_sync_fd_export_failure_total.load(std::memory_order_relaxed),
+          capture_owner_stats.sync_fd_errors,
+          residency.completion.sync_fd_recreate_pending());
       EndHostDriverOperation();
       Terminalize(TerminalReason::kTimelineQueryFailure,
                   residency.source_id.load());
@@ -15466,9 +15477,24 @@ struct ZeroFGIndependentPresenter::Impl {
 
   uint64_t PlannedDispatchTimeNs(const LogicalOutput& logical) const {
     const uint64_t target_ns = PresentationTargetNs(logical);
-    return target_ns > logical.dispatch_lead_ns
-               ? target_ns - logical.dispatch_lead_ns
-               : target_ns;
+    // Early hand-off (test, 2026-12-01): the egress needs its grid lead (a
+    // refresh, the latch margin and the copy's tail) from its present call to
+    // the first vsync it can make, and that lead is not in D. Handed over at
+    // its target, an output went out one or two vsyncs after it (ARMSX2 RE4 x2
+    // at 120 Hz: the copy ready ~20 ms before its vsync, quantizer +16 ms,
+    // Real age 71 ms against 50 for the inline path). Handed over that lead
+    // earlier, the quantizer can give it the vsync at its target;
+    // PhysicalPresentNotBeforeNs still keeps it from going out before it is
+    // ready, and D is unchanged.
+    uint64_t lead_ns = logical.dispatch_lead_ns;
+    if (main_surface_egress) {
+      uint64_t grid_anchor_ns = 0, grid_period_ns = 0, grid_lead_ns = 0;
+      if (main_surface_egress->VsyncGrid(grid_anchor_ns, grid_period_ns,
+                                         grid_lead_ns)) {
+        lead_ns = SaturatingAddNs(lead_ns, grid_lead_ns);
+      }
+    }
+    return target_ns > lead_ns ? target_ns - lead_ns : target_ns;
   }
 
 

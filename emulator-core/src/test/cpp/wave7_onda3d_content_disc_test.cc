@@ -448,13 +448,13 @@ void TestDiscSwapAndSettingsSourceContracts(const fs::path& repo_root) {
   EXPECT_TRUE(desc_src.find("\"content_root_secondary\" to ") !=
               std::string::npos);
   EXPECT_TRUE(desc_src.find("\"auto_disc_swap\" to ") != std::string::npos);
-  EXPECT_TRUE(schema_test_src.find("assertEquals(205, all.size)") !=
+  EXPECT_TRUE(schema_test_src.find("assertEquals(222, all.size)") !=
               std::string::npos);
   EXPECT_TRUE(
-      schema_test_src.find("assertEquals(143, all.count { it is Setting.Bool })") !=
+      schema_test_src.find("assertEquals(151, all.count { it is Setting.Bool })") !=
       std::string::npos);
   EXPECT_TRUE(
-      schema_test_src.find("assertEquals(5, all.count { it is Setting.Text })") !=
+      schema_test_src.find("assertEquals(11, all.count { it is Setting.Text })") !=
       std::string::npos);
 
   // Legal hygiene: zero PolyForm / kiwi_ tokens.

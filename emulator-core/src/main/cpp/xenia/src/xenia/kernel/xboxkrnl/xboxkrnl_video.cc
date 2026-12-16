@@ -556,7 +556,33 @@ void VdSwap_entry(
   // work completes. Emit that store in ring order so D3D's identifier-gated
   // waits (ring-space reclamation) can make progress.
   uint32_t syscmd_id_address = vd_system_command_buffer_id_address_.load();
+  // The title registers a CPU address in one of the virtual mappings of the
+  // physical memory, while PM4_MEM_WRITE takes the physical address itself.
+  // Masking is not the translation: the 0xE0000000 mapping starts 4 KB into
+  // the physical memory, so a masked address from it lands one page below
+  // the identifier, inside whatever the title keeps there (Far Cry 3 has the
+  // object of a lock-free job queue there and faults after the second swap).
+  uint32_t syscmd_id_physical_address = UINT32_MAX;
   if (syscmd_id_address) {
+    const BaseHeap* syscmd_id_heap =
+        kernel_memory()->LookupHeap(syscmd_id_address);
+    if (syscmd_id_heap &&
+        syscmd_id_heap->heap_type() == HeapType::kGuestPhysical) {
+      syscmd_id_physical_address =
+          kernel_memory()->GetPhysicalAddress(syscmd_id_address);
+    }
+    if (syscmd_id_physical_address == UINT32_MAX) {
+      // Not memory the GPU can reach, so there is nowhere to write it back.
+      static std::atomic<bool> logged{false};
+      if (!logged.exchange(true)) {
+        XELOGW(
+            "VdSwap: system command buffer identifier address {:08X} is not "
+            "in physical memory, the identifier is not written back",
+            syscmd_id_address);
+      }
+    }
+  }
+  if (syscmd_id_physical_address != UINT32_MAX) {
     // This swap submits the pending buffer: advance and write its identifier.
     uint32_t syscmd_identifier =
         vd_system_command_buffer_identifier_.fetch_add(1) + 1;
@@ -564,13 +590,14 @@ void VdSwap_entry(
     if (log_budget.load() > 0 && log_budget-- > 0) {
       XELOGI(
           "VdSwap: writing system command buffer identifier {:08X} to {:08X} "
-          "(unk2={:08X} unk3={:08X} unk4={:08X})",
-          syscmd_identifier, syscmd_id_address, uint32_t(unk2.guest_address()),
-          uint32_t(unk3.guest_address()), uint32_t(unk4.guest_address()));
+          "(phys {:08X}, unk2={:08X} unk3={:08X} unk4={:08X})",
+          syscmd_identifier, syscmd_id_address, syscmd_id_physical_address,
+          uint32_t(unk2.guest_address()), uint32_t(unk3.guest_address()),
+          uint32_t(unk4.guest_address()));
     }
     dwords[offset++] = xenos::MakePacketType3(xenos::PM4_MEM_WRITE, 2);
-    dwords[offset++] = (syscmd_id_address & 0x1FFFFFFF) |
-                       uint32_t(xenos::Endian::k8in32);
+    dwords[offset++] =
+        syscmd_id_physical_address | uint32_t(xenos::Endian::k8in32);
     dwords[offset++] = syscmd_identifier;
   }
 

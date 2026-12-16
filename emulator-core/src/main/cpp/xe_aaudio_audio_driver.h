@@ -24,6 +24,7 @@
 #include "xe_audio_block_renderer.h"
 #include "xe_audio_buffer_tuner.h"
 #include "xe_audio_sanity.h"
+#include "xe_wave5_perf_logic.h"
 
 DECLARE_uint32(apu_aaudio_buffer_bursts);
 DECLARE_bool(apu_audio_sanity_log);
@@ -155,6 +156,7 @@ class AAudioAudioDriver : public AudioDriver {
 
   // Rate control state; callback thread only.
   float rate_ = 1.0f;
+  xendroid::AAudioBacklogDrainState backlog_drain_;
   // Set by Resume, taken by the next callback: the rate starts over at 1 there
   // (a write from Resume's thread could race a callback still running).
   std::atomic<bool> rate_reset_{false};
@@ -189,6 +191,8 @@ class AAudioAudioDriver : public AudioDriver {
   // The callbacks' own time (rendering), microseconds.
   std::atomic<uint64_t> stat_callback_us_sum_{0};
   std::atomic<uint32_t> stat_callback_us_max_{0};
+  std::atomic<uint64_t> stat_backlog_drops_{0};
+  std::atomic<uint64_t> stat_backlog_blocks_{0};
   void LogAndResetStats();
   // Adds the stream's new xruns to ae::RunStats(); AAudio counts per stream, so
   // the count seen so far restarts with every rebuild. recovery_thread_ only.

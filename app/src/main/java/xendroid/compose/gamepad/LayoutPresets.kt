@@ -93,8 +93,8 @@ object LayoutPresets {
     }
 
     /** What applying a layout changes on screen, control by control. */
-    data class Diff(val moved: Int, val resized: Int, val shown: Int, val hidden: Int) {
-        val isEmpty: Boolean get() = moved == 0 && resized == 0 && shown == 0 && hidden == 0
+    data class Diff(val moved: Int, val resized: Int, val shown: Int, val hidden: Int, val macrosChanged: Int = 0) {
+        val isEmpty: Boolean get() = moved == 0 && resized == 0 && shown == 0 && hidden == 0 && macrosChanged == 0
         /** "Controls: 3 moved, 1 resized, 1 hidden", or "Nothing changes". */
         val summary: String
             get() = listOfNotNull(
@@ -102,21 +102,24 @@ object LayoutPresets {
                 resized.takeIf { it > 0 }?.let { "$it resized" },
                 shown.takeIf { it > 0 }?.let { "$it shown" },
                 hidden.takeIf { it > 0 }?.let { "$it hidden" },
+                macrosChanged.takeIf { it > 0 }?.let { "$it rebound" },
             ).joinToString(", ").let { if (it.isEmpty()) "Nothing changes" else "Controls: $it" }
     }
 
     /** [current] → [next] over the controls of this build ([base]: the defaults they apply to). */
     fun diff(current: OrientationLayoutDto, next: OrientationLayoutDto, base: List<OnScreenControl>): Diff {
         val before = current.applyTo(base).associateBy { it.id }
-        var moved = 0; var resized = 0; var shown = 0; var hidden = 0
+        var moved = 0; var resized = 0; var shown = 0; var hidden = 0; var macrosChanged = 0
         for (after in next.applyTo(base)) {
             val was = before[after.id] ?: continue
             if (abs(was.xFraction - after.xFraction) > 0.005f || abs(was.yFraction - after.yFraction) > 0.005f) moved++
             if (abs(was.scale - after.scale) > 0.01f) resized++
             if (!was.visible && after.visible) shown++
             if (was.visible && !after.visible) hidden++
+            if (was is OnScreenControl.Button && after is OnScreenControl.Button &&
+                (was.comboCodes != after.comboCodes || was.customLabel != after.customLabel)) macrosChanged++
         }
-        return Diff(moved, resized, shown, hidden)
+        return Diff(moved, resized, shown, hidden, macrosChanged)
     }
 
     /** The exported file: format and version first, then the layout as stored. */
@@ -156,6 +159,8 @@ object LayoutPresets {
             if (c.id.isBlank() || c.id.length > 32) return Decoded.Refused(Refusal.UNNAMED_CONTROL)
             if (!c.x.isFinite() || !c.y.isFinite() || c.x !in 0f..1f || c.y !in 0f..1f) return Decoded.Refused(Refusal.OFF_SCREEN, c.id)
             if (!c.scale.isFinite() || c.scale !in 0.5f..3f) return Decoded.Refused(Refusal.BAD_SIZE, c.id)
+            if (c.comboCodes != null && c.comboCodes.size > MAX_CONTROLS) return Decoded.Refused(Refusal.DAMAGED)
+            if (c.customLabel != null && c.customLabel.length > MAX_NAME * 2) return Decoded.Refused(Refusal.DAMAGED)
         }
         return null
     }

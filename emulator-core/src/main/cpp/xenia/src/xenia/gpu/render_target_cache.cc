@@ -33,6 +33,16 @@ DEFINE_bool(
     "resolve-clear pass entirely when no draw produced any ownership "
     "transfers. Disable for debugging render target transfer issues.",
     "GPU");
+DEFINE_bool(
+    rt_cache_scissor_offset_claims, true,
+    "With 2 to 5 32bpp render targets bound and a scissor covering whole tile "
+    "rows from the left edge to the surface pitch but starting below the top, "
+    "claim the EDRAM from the scissor's top row instead of the base when the "
+    "rest fits between the render target bases. The draw can't touch the rows "
+    "above, and the claim from the base, clamped to the smallest distance "
+    "between the bases, would cut off the rows actually drawn (the lower part "
+    "of a frame drawn in horizontal parts, as in Kingdoms of Amalur).",
+    "GPU");
 
 DEFINE_bool(
     skip_overwritten_transfers, true,
@@ -1598,6 +1608,50 @@ bool RenderTargetCache::Update(bool is_rasterization_done,
       ((height_used << uint32_t(msaa_samples >= xenos::MsaaSamples::k2X)) +
        (xenos::kEdramTileHeightSamples - 1)) /
       xenos::kEdramTileHeightSamples * pitch_tiles_at_32bpp;
+  // rt_cache_scissor_offset_claims: tiles from the base to the scissor's top
+  // row skipped by every claim of this draw (0 = claims start at the bases).
+  uint32_t claim_offset_tiles = 0;
+  if (cvars::rt_cache_scissor_offset_claims &&
+      GetPath() == Path::kHostRenderTargets && pitch_pixels &&
+      edram_bases_sorted_count >= 2 && edram_bases_sorted_count <= 5 &&
+      !(rts_are_64bpp & depth_and_color_rts_used_bits)) {
+    draw_util::Scissor claim_scissor;
+    draw_util::GetScissor(regs, claim_scissor, true);
+    uint32_t top_samples =
+        claim_scissor.offset[1]
+        << uint32_t(msaa_samples >= xenos::MsaaSamples::k2X);
+    if (!claim_scissor.offset[0] && top_samples &&
+        claim_scissor.extent[0] == pitch_pixels &&
+        !(top_samples % xenos::kEdramTileHeightSamples)) {
+      uint32_t skip_tiles =
+          top_samples / xenos::kEdramTileHeightSamples * pitch_tiles_at_32bpp;
+      if (length_used_tiles_at_32bpp > skip_tiles &&
+          edram_bases_sorted[edram_bases_sorted_count - 1].first +
+                  length_used_tiles_at_32bpp <=
+              xenos::kEdramTileCount) {
+        uint32_t min_distance_tiles =
+            xenos::kEdramTileCount + edram_bases_sorted[0].first -
+            edram_bases_sorted[edram_bases_sorted_count - 1].first;
+        for (uint32_t i = 1; i < edram_bases_sorted_count; ++i) {
+          min_distance_tiles =
+              std::min(min_distance_tiles, edram_bases_sorted[i].first -
+                                               edram_bases_sorted[i - 1].first);
+        }
+        if (length_used_tiles_at_32bpp - skip_tiles <= min_distance_tiles) {
+          claim_offset_tiles = skip_tiles;
+          length_used_tiles_at_32bpp -= skip_tiles;
+          static uint32_t scissor_offset_claims_logged = 0;
+          if (++scissor_offset_claims_logged <= 16) {
+            XELOGI(
+                "RTSCISSOR: claims start {} tiles below the bases ({} render "
+                "targets, pitch {} tiles, {} tiles claimed each)",
+                claim_offset_tiles, edram_bases_sorted_count,
+                pitch_tiles_at_32bpp, length_used_tiles_at_32bpp);
+          }
+        }
+      }
+    }
+  }
   for (uint32_t i = 0; i < edram_bases_sorted_count; ++i) {
     const std::pair<uint32_t, uint32_t>& rt_base_index = edram_bases_sorted[i];
     uint32_t rt_base = rt_base_index.first;
@@ -1640,7 +1694,8 @@ bool RenderTargetCache::Update(bool is_rasterization_done,
         break;
       }
     }
-    if (IsHostDepthCurrent(rt_keys[0], 0, alias_length_tiles)) {
+    if (IsHostDepthCurrent(rt_keys[0], claim_offset_tiles,
+                           alias_length_tiles)) {
       rts[0] = GetOrCreateRenderTarget(rt_keys[0]);
       if (!rts[0] || !EnsureRenderTargetHeight(rts[0], height_used)) {
         return false;
@@ -1663,7 +1718,8 @@ bool RenderTargetCache::Update(bool is_rasterization_done,
     for (uint32_t i = 0; i < edram_bases_sorted_count; ++i) {
       const std::pair<uint32_t, uint32_t>& rt_base_index =
           edram_bases_sorted[i];
-      if (WouldOwnershipChangeRequireTransfers(rt_keys[rt_base_index.second], 0,
+      if (WouldOwnershipChangeRequireTransfers(rt_keys[rt_base_index.second],
+                                               claim_offset_tiles,
                                                rt_lengths_tiles[i])) {
         interlock_barrier_needed = true;
         break;
@@ -1701,7 +1757,7 @@ bool RenderTargetCache::Update(bool is_rasterization_done,
     uint32_t rt_bit_index = rt_base_index.second;
     RenderTargetKey rt_key = rt_keys[rt_bit_index];
     uint32_t rt_length_tiles = rt_lengths_tiles[i];
-    if (cvars::rt_cache_ownership_claim_memo) {
+    if (cvars::rt_cache_ownership_claim_memo && !claim_offset_tiles) {
       OwnershipClaimMemo& memo = ownership_claim_memos_[rt_bit_index];
       const bool keep_depth_bits = rts_keep_depth_bits[rt_bit_index];
       if (memo.version == ownership_ranges_version_ && memo.dest == rt_key &&
@@ -1713,7 +1769,7 @@ bool RenderTargetCache::Update(bool is_rasterization_done,
         // was cleared above, matching the no-op outcome).
         continue;
       }
-      ChangeOwnership(rt_key, 0, rt_length_tiles,
+      ChangeOwnership(rt_key, claim_offset_tiles, rt_length_tiles,
                       interlock_barrier_only
                           ? nullptr
                           : &last_update_transfers_[rt_bit_index],
@@ -1727,7 +1783,7 @@ bool RenderTargetCache::Update(bool is_rasterization_done,
       memo.version = ownership_ranges_version_;
       memo.kept_depth_bits = keep_depth_bits;
     } else {
-      ChangeOwnership(rt_key, 0, rt_length_tiles,
+      ChangeOwnership(rt_key, claim_offset_tiles, rt_length_tiles,
                       interlock_barrier_only
                           ? nullptr
                           : &last_update_transfers_[rt_bit_index],

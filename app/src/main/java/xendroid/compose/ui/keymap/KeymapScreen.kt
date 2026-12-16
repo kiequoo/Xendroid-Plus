@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -72,8 +73,10 @@ import xendroid.compose.ui.design.XdIcons
 import xendroid.compose.ui.design.XdNote
 import xendroid.compose.ui.design.XdSheet
 import xendroid.compose.ui.design.XdSingleScreen
+import xendroid.compose.ui.design.XdSkin
 import xendroid.compose.ui.design.XdText
 import xendroid.compose.ui.design.focusRing
+import xendroid.compose.ui.design.xdRound
 
 private val Warn = Color(0xFFE9A23B)
 
@@ -115,6 +118,24 @@ fun KeymapScreen(vm: KeymapViewModel, onBack: () -> Unit, inGame: Boolean = fals
     }
 
     val swapConfirm = LocalSwapConfirm.current
+    // In the Xbox 360 Experience the pad is on the white left side and the keys on the grey right
+    // side, so the whole pad is seen without scrolling; elsewhere, the pad over (or beside) the list.
+    val split = XdSkin.x360
+    val drawn: @Composable (Modifier) -> Unit = { m ->
+        ControllerDrawing(
+            label = { buttonLabel(GameButtons.ALL[it]) },
+            binding = { index -> bindingText(rowOf(index)?.boundKey ?: 0) },
+            state = { index -> stateOf(state, index) },
+            onPick = { index -> rowOf(index)?.let { capturing = it } },
+            caption = { index ->
+                val key = rowOf(index)?.boundKey ?: 0
+                if (stateOf(state, index) == ButtonState.USUAL) null else if (key == 0) "—" else keyLabel(key).removePrefix("BUTTON_")
+            },
+            onFocus = { focused = it },
+            modifier = m,
+        )
+    }
+    val sideContent: @Composable ColumnScope.() -> Unit = { FittedPad { m -> drawn(m) } }
     XdSingleScreen(
         title = stringResource(R.string.lib_menu_keymap),
         area = XdArea.CONTROLS,
@@ -141,41 +162,41 @@ fun KeymapScreen(vm: KeymapViewModel, onBack: () -> Unit, inGame: Boolean = fals
             }
         },
         showNav = !inGame,
+        side = if (split) sideContent else null,
+        sideWeight = 0.46f,
+        sideTile = false,
+        sideFits = true,
     ) {
-        BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val extras: @Composable ColumnScope.() -> Unit = {
+            Text(stringResource(R.string.xd_km_hint), style = XdText.note, color = Xd.colors.fg3)
+            if (state.shared.isNotEmpty()) {
+                val names = GameButtons.ALL.filter { it.index in state.shared }.map { buttonLabel(it) }
+                XdNote(stringResource(R.string.km_shared_warning, names.joinToString(", ")), tone = NoteTone.WARN, icon = XdIcons.warn)
+            }
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                XdButton(stringResource(R.string.km_swap_face), ::swapFaces, size = XdButtonSize.SM, icon = XdIcons.refresh,
+                    kind = if (faceSwapped) XdButtonKind.PRIMARY else XdButtonKind.SECONDARY)
+                Text(stringResource(R.string.xd_km_swap_note), style = XdText.small, color = Xd.colors.fg3, modifier = Modifier.weight(1f))
+            }
+        }
+        val list: @Composable ColumnScope.() -> Unit = {
+            state.rows.forEach { row ->
+                KeyRow(row, stateOf(state, row.button.index), bindingText(row.boundKey),
+                    onPick = { capturing = row }, onClear = { clear(row.button.index) }, onFocus = { focused = row.button.index })
+            }
+        }
+        if (split) Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Legend()
+            extras()
+            Column(Modifier.padding(top = 4.dp), verticalArrangement = Arrangement.spacedBy(6.dp), content = list)
+        } else BoxWithConstraints(Modifier.fillMaxWidth()) {
             val wide = maxWidth >= 720.dp
             val drawing: @Composable ColumnScope.() -> Unit = {
                 XdCard(Modifier.fillMaxWidth()) {
-                    ControllerDrawing(
-                        label = { buttonLabel(GameButtons.ALL[it]) },
-                        binding = { index -> bindingText(rowOf(index)?.boundKey ?: 0) },
-                        state = { index -> stateOf(state, index) },
-                        onPick = { index -> rowOf(index)?.let { capturing = it } },
-                        caption = { index ->
-                            val key = rowOf(index)?.boundKey ?: 0
-                            if (stateOf(state, index) == ButtonState.USUAL) null else if (key == 0) "—" else keyLabel(key).removePrefix("BUTTON_")
-                        },
-                        onFocus = { focused = it },
-                        modifier = Modifier.widthIn(max = 560.dp).padding(top = 4.dp, bottom = 14.dp),
-                    )
+                    drawn(Modifier.widthIn(max = 360.dp).padding(top = 4.dp, bottom = 14.dp))
                     Legend()
                 }
-                Text(stringResource(R.string.xd_km_hint), style = XdText.note, color = Xd.colors.fg3)
-                if (state.shared.isNotEmpty()) {
-                    val names = GameButtons.ALL.filter { it.index in state.shared }.map { buttonLabel(it) }
-                    XdNote(stringResource(R.string.km_shared_warning, names.joinToString(", ")), tone = NoteTone.WARN, icon = XdIcons.warn)
-                }
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    XdButton(stringResource(R.string.km_swap_face), ::swapFaces, size = XdButtonSize.SM, icon = XdIcons.refresh,
-                        kind = if (faceSwapped) XdButtonKind.PRIMARY else XdButtonKind.SECONDARY)
-                    Text(stringResource(R.string.xd_km_swap_note), style = XdText.small, color = Xd.colors.fg3, modifier = Modifier.weight(1f))
-                }
-            }
-            val list: @Composable ColumnScope.() -> Unit = {
-                state.rows.forEach { row ->
-                    KeyRow(row, stateOf(state, row.button.index), bindingText(row.boundKey),
-                        onPick = { capturing = row }, onClear = { clear(row.button.index) }, onFocus = { focused = row.button.index })
-                }
+                extras()
             }
             if (wide) Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                 Column(Modifier.weight(1.1f), verticalArrangement = Arrangement.spacedBy(10.dp), content = drawing)
@@ -234,7 +255,7 @@ private fun Legend() {
 @Composable
 private fun KeyRow(row: KeymapRow, look: ButtonState, key: String, onPick: () -> Unit, onClear: () -> Unit, onFocus: () -> Unit) {
     val c = Xd.colors
-    val shape = RoundedCornerShape(12.dp)
+    val shape = xdRound(12.dp)
     val tint = when (look) {
         ButtonState.CHANGED -> c.acc
         ButtonState.SHARED -> Warn
@@ -315,11 +336,11 @@ private fun KeyCaptureSheet(label: String, current: String, onKey: (Int) -> Unit
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Box(Modifier.size(64.dp).clip(CircleShape).background(c.acc.copy(alpha = 0.16f)), contentAlignment = Alignment.Center) {
-                Icon(XdIcons.gamepad, null, Modifier.size(30.dp), tint = c.acc)
+            Box(Modifier.size(64.dp).clip(CircleShape).background(Xd.colors.acc.copy(alpha = 0.16f)), contentAlignment = Alignment.Center) {
+                Icon(XdIcons.gamepad, null, Modifier.size(30.dp), tint = Xd.colors.acc)
             }
-            Text(stringResource(R.string.km_waiting), style = XdText.label, color = c.fg)
-            Text(stringResource(R.string.km_now, current), style = XdText.small, color = c.fg3)
+            Text(stringResource(R.string.km_waiting), style = XdText.label, color = Xd.colors.fg)
+            Text(stringResource(R.string.km_now, current), style = XdText.small, color = Xd.colors.fg3)
         }
     }
 }

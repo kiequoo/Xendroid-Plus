@@ -138,7 +138,25 @@ object SettingsSchema {
 
         SettingsCategory("Network", listOf(
             b("Network", "systemlink", "System link (LAN)", false),
+            l("Network", "systemlink_mode", "System link transport mode", "auto",
+                "auto" to "Auto", "lan" to "LAN / Hotspot", "p2p" to "P2P (No Relay)", "relay" to "Custom Relay"),
+            b("Network", "systemlink_upnp", "UPnP port mapping (System Link)", true),
+            i("Network", "systemlink_port_offset", "Port offset (same-NAT)", 0, 0, 2000),
+            t("Network", "systemlink_signaling_url", "P2P signaling server URL", "", "https://xendroid-p2p-signaling.example.workers.dev"),
+            t("Network", "systemlink_stun_server", "STUN server (P2P NAT probe)", "stun.l.google.com:19302", "stun.l.google.com:19302"),
             t("Network", "systemlink_peers", "Other consoles (VPN)", "", "100.64.0.2, 10.147.17.5"),
+            t("Network", "systemlink_relay", "Relay server", "", "relay.example.com:30740"),
+            t("Network", "systemlink_room", "Room code", "", "HALO3"),
+            l("Live", "network_mode", "Online network mode", "0",
+                "0" to "Offline", "1" to "System Link", "2" to "Xbox Live (Netplay)"),
+            t("Live", "api_address", "Xbox Live API server", "https://xenia-netplay-2a0298c0e3f4.herokuapp.com/", "https://xenia-netplay-2a0298c0e3f4.herokuapp.com/"),
+            t("Live", "api_list", "Saved API servers list", "https://xenia-netplay-2a0298c0e3f4.herokuapp.com/,", "https://xenia-netplay-2a0298c0e3f4.herokuapp.com/,"),
+            b("Live", "upnp", "UPnP port forwarding (Xbox Live)", false),
+            b("Live", "xhttp", "Enable XHTTP", false),
+            b("Live", "log_mask_ips", "Mask peer IPs in logs", true),
+            b("Live", "bind_interface", "Bind tunnel/VPN interface", false),
+            b("Live", "xstorage_backend", "XStorage backend content", true),
+            b("Live", "xstorage_user_data_backend", "XStorage backend user data", false),
         )),
 
         SettingsCategory("Controller", listOf(
@@ -212,6 +230,7 @@ object SettingsSchema {
             l("GPU", "framerate_limit", "Frame rate limit", "60",
                 "60" to "60 FPS", "15" to "15 FPS", "20" to "20 FPS", "30" to "30 FPS", "40" to "40 FPS", "45" to "45 FPS",
                 "90" to "90 FPS", "120" to "120 FPS", "0" to "Unlimited"),
+            b("GPU", "smart_30fps_lock", "Smart 30 FPS lock (no slowdown)", false),
             b("GPU", "guest_display_refresh_cap", "Cap guest display refresh (VSync)", true),
             // vulkan_texture_cache: -1 leaves each sampler as the game set it.
             l("GPU", "anisotropic_override", "Anisotropic filtering", "-1",
@@ -337,7 +356,10 @@ object SettingsSchema {
         )),
 
         SettingsCategory("General", listOf(
-            i("General", "time_scalar", "Time scalar", 1, 1, 8),
+            l("General", "time_scalar", "Time scalar", "1.0",
+                "0.25" to "0.25x", "0.5" to "0.5x", "0.75" to "0.75x", "1.0" to "1.0x (normal)",
+                "1.25" to "1.25x", "1.5" to "1.5x", "1.75" to "1.75x", "2.0" to "2.0x",
+                "2.5" to "2.5x", "3.0" to "3.0x", "4.0" to "4.0x", "6.0" to "6.0x", "8.0" to "8.0x"),
             b("General", "allow_plugins", "Allow plugins", false),
             b("General", "apply_patches", "Apply patches", true),
             t("General", "launch_module", "Executable to launch", "", "default.xex"),
@@ -372,7 +394,7 @@ object SettingsSchema {
      * stored values of hidden settings are kept and still apply.
      */
     val playerKeys: List<String> = listOf(
-        "GPU|framerate_limit", "GPU|guest_display_refresh_cap",
+        "GPU|framerate_limit", "GPU|smart_30fps_lock", "GPU|guest_display_refresh_cap",
         "GPU|draw_resolution_scale_x", "GPU|draw_resolution_scale_y",
         "Display|postprocess_scaling_and_sharpening", "Display|postprocess_antialiasing", "Display|present_letterbox",
         "Display|postprocess_dither",

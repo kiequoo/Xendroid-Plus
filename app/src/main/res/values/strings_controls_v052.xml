@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="menu_t_touch_preset">Touch layout preset</string>
+    <string name="menu_touch_preset_none">None saved</string>
+    <string name="menu_touch_preset_custom">Custom</string>
+    <string name="menu_t_button_glyphs">Button glyphs</string>
+    <string name="menu_glyphs_xbox">Xbox (A/B/X/Y)</string>
+    <string name="menu_glyphs_playstation">PlayStation (✕/○/□/△)</string>
+</resources>

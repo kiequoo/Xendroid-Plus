@@ -1,7 +1,10 @@
 package xendroid.compose.gamepad
 
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonPrimitive
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import xendroid.compose.gamepad.ControlId
 import xendroid.compose.gamepad.ControlLayoutDto
@@ -52,9 +55,31 @@ class GamepadLayoutSchemaTest {
     }
 
     @Test
-    fun defaultLayout_hasFifteenControls() {
-        assertEquals(15, defaultLayout(true).size)
-        assertEquals(15, defaultLayout(false).size)
+    fun defaultLayout_hasNineteenControls_fifteenVisibleAndFourHiddenMacros() {
+        val landscape = defaultLayout(true)
+        assertEquals(19, landscape.size)
+        assertEquals(15, landscape.count { it.visible && !it.id.isMacro })
+        assertEquals(4, landscape.count { !it.visible && it.id.isMacro })
+
+        val portrait = defaultLayout(false)
+        assertEquals(19, portrait.size)
+        assertEquals(15, portrait.count { it.visible && !it.id.isMacro })
+        assertEquals(4, portrait.count { !it.visible && it.id.isMacro })
+    }
+
+    @Test
+    fun keepUnknownFields_coexistsWithMacroFields() {
+        val raw = """{"controls":[{"id":"MACRO_1","x":0.4,"y":0.3,"visible":true,"comboCodes":[6,4],"customLabel":"Jump","futureField":42}]}"""
+        val decoded = json.decodeFromString(OrientationLayoutDto.serializer(), raw)
+        val macro = decoded.controls.single()
+        assertEquals(listOf(Kc.X, Kc.A), macro.comboCodes)
+        assertEquals("Jump", macro.customLabel)
+        assertEquals(JsonPrimitive(42), macro.extra["futureField"])
+
+        val reencoded = json.encodeToString(OrientationLayoutDto.serializer(), decoded)
+        assertTrue(reencoded.contains("\"futureField\":42"))
+        assertFalse(reencoded.contains("\"extra\""))
+        assertEquals(decoded, json.decodeFromString(OrientationLayoutDto.serializer(), reencoded))
     }
 
     @Test

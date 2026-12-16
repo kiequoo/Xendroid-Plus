@@ -13,6 +13,10 @@ data class ControlLayoutDto(
     val scale: Float = 1f, val visible: Boolean = true,
     /** 15f: a d-pad's or stick's own dead zone; null = its default. */
     val deadZone: Float? = null,
+    /** #173: digital Kc combo codes for macro buttons; null = use the control's default. */
+    val comboCodes: List<Int>? = null,
+    /** #173: optional custom button label (max 12 chars); null = auto-generated/default label. */
+    val customLabel: String? = null,
     /** U06: fields of another build this one does not read, kept so saving never drops them. */
     val extra: JsonObject = JsonObject(emptyMap()),
 )
@@ -155,11 +159,32 @@ fun GamepadConfigDto.withoutOwnLayout(titleId: String?, landscape: Boolean): Gam
 fun OrientationLayoutDto.applyTo(base: List<OnScreenControl>): List<OnScreenControl> {
     val byId = controls.associateBy { it.id }
     return base.map { c ->
-        byId[c.id.name]?.let { c.withLayout(it.x, it.y, it.scale.coerceIn(0.5f, 3f), it.visible, it.deadZone?.takeIf(Float::isFinite)) } ?: c
+        val dto = byId[c.id.name] ?: return@map c
+        val placed = c.withLayout(dto.x, dto.y, dto.scale.coerceIn(0.5f, 3f), dto.visible, dto.deadZone?.takeIf(Float::isFinite))
+        if (placed is OnScreenControl.Button && (dto.comboCodes != null || dto.customLabel != null)) {
+            placed.withMacro(
+                comboCodes = dto.comboCodes ?: placed.comboCodes,
+                customLabel = dto.customLabel,
+            )
+        } else {
+            placed
+        }
     }
 }
-fun List<OnScreenControl>.toDto() =
-    OrientationLayoutDto(map { ControlLayoutDto(it.id.name, it.xFraction, it.yFraction, it.scale, it.visible, it.ownDeadZone()) })
+
+fun List<OnScreenControl>.toDto() = OrientationLayoutDto(map { c ->
+    val button = c as? OnScreenControl.Button
+    ControlLayoutDto(
+        id = c.id.name,
+        x = c.xFraction,
+        y = c.yFraction,
+        scale = c.scale,
+        visible = c.visible,
+        deadZone = c.ownDeadZone(),
+        comboCodes = button?.comboCodes?.takeIf { it.isNotEmpty() },
+        customLabel = button?.customLabel?.takeIf { it.isNotBlank() },
+    )
+})
 
 /** 15f: written only when it differs from the control's default, so layouts stay as they were. */
 private fun OnScreenControl.ownDeadZone(): Float? = when (this) {

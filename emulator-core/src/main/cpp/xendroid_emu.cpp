@@ -33,6 +33,7 @@
 
 #include "xenia/apu/nop/nop_audio_system.h"
 #include "xenia/base/cvar.h"
+#include "xenia/base/exception_handler.h"
 #include "xenia/base/filesystem.h"
 #include "xenia/base/logging.h"
 #include "xenia/base/profiling.h"
@@ -47,8 +48,10 @@
 #include "xenia/gpu/null/null_graphics_system.h"
 #include "xenia/gpu/vulkan/vulkan_graphics_system.h"
 #include "xenia/hid/nop/nop_hid.h"
+#include "xenia/kernel/util/http_client_android.h"
 #include "xenia/kernel/xam/xam_module.h"
 #include "xenia/vfs/devices/host_path_device.h"
+#include "xenia/vfs/saf_tree_device.h"
 
 #include "emulator.h"
 #include "emulator_xendroid.h"
@@ -64,6 +67,7 @@
 #include "xendroid_emu.h"
 #include "vfs_cache_policy.h"
 #include "xe_changed_settings_cvars.h"
+#include "xe_crash_record.h"
 #include "xe_pad_script.h"
 #include "xe_xsav_jni_guard.h"
 //#include "nlohmann/json.hpp"
@@ -587,6 +591,18 @@ bool EmulatorApp::OnInitialize() {
     std::filesystem::path storage_root=cvars::storage_root;
 
     storage_root = std::filesystem::absolute(storage_root);
+    {
+        std::error_code crash_mirror_ec;
+        const std::filesystem::path crash_mirror_dir = storage_root / "logs";
+        std::filesystem::create_directories(crash_mirror_dir, crash_mirror_ec);
+        const std::filesystem::path crash_mirror_path =
+            crash_mirror_dir / "last-native-crash.txt";
+        std::filesystem::remove(crash_mirror_path, crash_mirror_ec);
+        const std::string crash_mirror_utf8 =
+            xe::path_to_utf8(crash_mirror_path);
+        xe::SetCrashMirrorPath(crash_mirror_utf8.c_str());
+        xe::ExceptionHandler::SetUnhandledFaultHook(&xe::RecordNativeCrash);
+    }
     ae::set_xsav_storage_root(storage_root);
     XELOGI("Storage root: {}", storage_root.c_str());
 
@@ -948,6 +964,21 @@ void EmulatorApp::emu_thr_main() {
             } else {
                 fs->RegisterSymbolicLink("MU:", "\\MU");
             }
+        }
+    }
+
+    if (!fs->ResolvePath("\\XSTORAGE")) {
+        const auto xstorage_root = emu->storage_root() / "xstorage";
+        std::error_code xstorage_ec;
+        std::filesystem::create_directories(xstorage_root, xstorage_ec);
+        auto xstorage_device = std::make_unique<xe::vfs::HostPathDevice>(
+                "\\XSTORAGE", xstorage_root, false);
+        if (!xstorage_device->Initialize()) {
+            XELOGW("Unable to scan XSTORAGE path: {}", xstorage_root.string());
+        } else if (!fs->RegisterDevice(std::move(xstorage_device))) {
+            XELOGW("Unable to register XSTORAGE device");
+        } else {
+            fs->RegisterSymbolicLink("XSTORAGE:", "\\XSTORAGE\\");
         }
     }
 
@@ -1322,9 +1353,15 @@ namespace ae{
     void shutdown(){
         const bool already = shutting_down.exchange(true, std::memory_order_acq_rel);
         subsystems_ready.store(false, std::memory_order_release);
-        std::lock_guard<std::mutex> lk(xsav_op_mutex);
-        if (!already && g_windowed_app_ref && g_windowed_app_ref->emu) {
-            g_windowed_app_ref->emu->Shutdown();
+        {
+            std::lock_guard<std::mutex> lk(xsav_op_mutex);
+            if (!already && g_windowed_app_ref && g_windowed_app_ref->emu) {
+                g_windowed_app_ref->emu->Shutdown();
+            }
+        }
+        if (!already) {
+            xe::kernel::HttpClient::Shutdown();
+            xe::vfs::saf::ShutdownSafJniPool();
         }
     }
     void quit(){

@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="xd_hud_plugged">na tomada</string>
+    <string name="xd_fail_clear_shader_cache">Limpar shader cache (%1$s) e tentar</string>
+</resources>

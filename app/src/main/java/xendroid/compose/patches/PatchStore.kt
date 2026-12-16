@@ -77,12 +77,38 @@ class PatchStore(
         File(patchesDir, fileName).delete()
     }
 
-    private fun isUserFile(name: String): Boolean =
-        name.contains(MINE) && name.endsWith(".patch.toml") && !name.contains('/') && name !in assets.list()
+    private fun bundledNamesLower(): Set<String> =
+        assets.list().mapTo(HashSet()) { it.lowercase() }
 
-    private fun userFiles(titleId: String): List<File> = patchesDir.listFiles { f ->
-        f.isFile && f.name.startsWith(titleId.uppercase() + MINE) && isUserFile(f.name)
-    }.orEmpty().sortedBy { it.name.lowercase() }
+    private fun isHexTitlePrefix(name: String): Boolean =
+        name.length > 8 &&
+            name.substring(0, 8).all { it in '0'..'9' || it in 'A'..'F' || it in 'a'..'f' } &&
+            name[8] in USER_PREFIX_DELIMITERS
+
+    private fun isUserFile(
+        name: String,
+        bundledLower: Set<String> = bundledNamesLower(),
+    ): Boolean =
+        !name.contains('/') && !name.contains('\\') &&
+            name != "." && name != ".." &&
+            name.endsWith(".patch.toml") &&
+            name.lowercase() !in bundledLower &&
+            (name.contains(MINE) || isHexTitlePrefix(name))
+
+    private fun userFiles(titleId: String): List<File> {
+        val prefix = titleId.uppercase()
+        val bundledLower = bundledNamesLower()
+        return patchesDir.listFiles { f ->
+            val name = f.name
+            val matchesTitle = name.startsWith(prefix + MINE) ||
+                (name.length > 8 &&
+                    name.substring(0, 8).equals(prefix, ignoreCase = true) &&
+                    name[8] in USER_PREFIX_DELIMITERS)
+            matchesTitle &&
+                f.isFile &&
+                isUserFile(name, bundledLower)
+        }.orEmpty().sortedBy { it.name.lowercase() }
+    }
 
     /** Brings every on-disk copy that only differs in switches to the bundled catalog (the
      *  emulator reads only the copies, so this must not wait for the patches screen). Returns
@@ -156,6 +182,7 @@ class PatchStore(
     private companion object {
         /** Marks the user's own files; the bundled catalog never uses it. */
         const val MINE = " - mine - "
+        val USER_PREFIX_DELIMITERS = charArrayOf(' ', '.', '_', '-')
         const val MAX_USER_PATCH_CHARS = 1024 * 1024
         val DEFAULT_ON = Regex("""(?m)^\s*is_enabled\s*=\s*true\b""")
     }

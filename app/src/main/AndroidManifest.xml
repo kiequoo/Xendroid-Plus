@@ -45,6 +45,10 @@
         android:name="xendroid.compose.Application"
         android:localeConfig="@xml/locales_config"
         android:allowBackup="true"
+        android:fullBackupContent="@xml/backup_rules"
+        android:dataExtractionRules="@xml/data_extraction_rules"
+        android:networkSecurityConfig="@xml/network_security_config"
+        android:requestLegacyExternalStorage="true"
         android:appCategory="game"
         android:icon="@mipmap/ic_launcher"
         android:roundIcon="@mipmap/ic_launcher_round"
@@ -59,11 +63,20 @@
              do nothing. Compose handles the config change via recomposition. -->
         <activity
             android:name="xendroid.compose.MainActivity"
+            android:launchMode="singleTop"
             android:configChanges="layoutDirection|locale|orientation|uiMode|screenLayout|screenSize|smallestScreenSize|keyboard|keyboardHidden|navigation"
             android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data
+                    android:scheme="xendroid"
+                    android:host="join" />
             </intent-filter>
         </activity>
         <!-- SP1-C: the emulator host. Separate :emu process (libe.so is single-shot
@@ -81,6 +94,7 @@
             android:exported="true"
             android:launchMode="singleTask"
             android:screenOrientation="sensorLandscape"
+            android:colorMode="default"
             android:configChanges="layoutDirection|locale|orientation|uiMode|screenLayout|screenSize|smallestScreenSize|keyboard|keyboardHidden|navigation|density|fontScale|colorMode|touchscreen|mcc|mnc|fontWeightAdjustment|grammaticalGender"
             android:windowSoftInputMode="adjustNothing"
             android:theme="@style/Theme.xendroidEmu">

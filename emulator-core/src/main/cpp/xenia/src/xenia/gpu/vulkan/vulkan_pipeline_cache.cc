@@ -534,11 +534,22 @@ bool VulkanPipelineCache::Initialize() {
       vulkan_device->properties()
           .graphicsPipelineLibraryIndependentInterpolationDecoration &&
       !edram_fragment_shader_interlock;
+#if XE_PLATFORM_ANDROID || XE_PLATFORM_xendroid
+  // Mobile/Turnip allocates Scudo arenas + VMAs for every retained LTO bitcode
+  // blob and background LTO recompile; keep GPL fast-link without retaining
+  // LTO IR so BioShock/Dishonored avoid mprotect ENOMEM and Turnip OOMs (#203).
+  gpl_enable_lto_ = false;
+#else
+  const bool is_turnip_driver =
+      vulkan_device->properties().driverID == VK_DRIVER_ID_MESA_TURNIP;
+  gpl_enable_lto_ = use_graphics_pipeline_library_ && !is_turnip_driver;
+#endif
   if (use_graphics_pipeline_library_) {
     XELOGI(
         "VulkanPipelineCache: VK_EXT_graphics_pipeline_library enabled "
-        "(fastLinking={})",
-        vulkan_device->properties().graphicsPipelineLibraryFastLinking ? 1 : 0);
+        "(fastLinking={}, lto={})",
+        vulkan_device->properties().graphicsPipelineLibraryFastLinking ? 1 : 0,
+        gpl_enable_lto_ ? 1 : 0);
   }
 
   // Create tessellation shaders if tessellation is supported.
@@ -1439,6 +1450,9 @@ void VulkanPipelineCache::MaybeSaveVkPipelineCache() {
   // Android frequently skips). Throttled, and only when new pipelines were
   // created since the last save. Safe concurrently with the creation threads
   // (the pipeline cache is internally synchronized and saves are serialized).
+  if (vk_pipeline_cache_capped_.load(std::memory_order_acquire)) {
+    return;
+  }
   if (vk_pipeline_cache_dirty_.load(std::memory_order_relaxed) &&
       vk_pipeline_cache_active_.load(std::memory_order_acquire) &&
       vk_pipeline_cache_ != VK_NULL_HANDLE) {
@@ -4123,7 +4137,7 @@ bool VulkanPipelineCache::EnsurePipelineCreated(
     // 2. Pre-Rasterization Shaders (VS)
     // 3. Fragment Shader (FS / optional depth-only FS)
     // 4. Fragment Output Interface (Color blend + MSAA + attachments)
-    const bool retain_lto = !creation_threads_.empty();
+    const bool retain_lto = gpl_enable_lto_ && !creation_threads_.empty();
     const VkPipelineCreateFlags lib_flags =
         descriptor_buffer_flag | VK_PIPELINE_CREATE_LIBRARY_BIT_KHR |
         (retain_lto
@@ -4136,11 +4150,15 @@ bool VulkanPipelineCache::EnsurePipelineCreated(
             uint64_t key,
             VkGraphicsPipelineLibraryFlagsEXT part_flag,
             VkGraphicsPipelineCreateInfo& part_ci) -> VkPipeline {
+      constexpr size_t kMaxGplLibEntries = 2048;
       {
         std::lock_guard<std::mutex> lock(gpl_mutex_);
         auto it = lib_map.find(key);
         if (it != lib_map.end()) {
           return it->second;
+        }
+        if (lib_map.size() >= kMaxGplLibEntries) {
+          return VK_NULL_HANDLE;
         }
       }
       VkGraphicsPipelineLibraryCreateInfoEXT gpl_info = {};
@@ -4151,7 +4169,11 @@ bool VulkanPipelineCache::EnsurePipelineCreated(
       part_ci.pNext = &gpl_info;
       part_ci.flags = lib_flags;
       VkPipeline lib_handle = VK_NULL_HANDLE;
-      if (dfn.vkCreateGraphicsPipelines(device, vk_pipeline_cache_, 1, &part_ci,
+      const VkPipelineCache cache_for_create =
+          vk_pipeline_cache_capped_.load(std::memory_order_acquire)
+              ? VK_NULL_HANDLE
+              : vk_pipeline_cache_;
+      if (dfn.vkCreateGraphicsPipelines(device, cache_for_create, 1, &part_ci,
                                         nullptr, &lib_handle) != VK_SUCCESS) {
         return VK_NULL_HANDLE;
       }
@@ -4319,7 +4341,11 @@ bool VulkanPipelineCache::EnsurePipelineCreated(
                : 0);
       link_ci.layout = pipeline_create_info.layout;
       link_ci.basePipelineIndex = -1;
-      result = dfn.vkCreateGraphicsPipelines(device, vk_pipeline_cache_, 1,
+      const VkPipelineCache cache_for_link =
+          vk_pipeline_cache_capped_.load(std::memory_order_acquire)
+              ? VK_NULL_HANDLE
+              : vk_pipeline_cache_;
+      result = dfn.vkCreateGraphicsPipelines(device, cache_for_link, 1,
                                              &link_ci, nullptr, &pipeline);
       if (result == VK_SUCCESS && !creation_arguments.lto_link_only) {
         gpl_fast_linked = true;
@@ -4328,13 +4354,20 @@ bool VulkanPipelineCache::EnsurePipelineCreated(
   }
   if (result != VK_SUCCESS) {
     // Monolithic compile (or automatic fallback if GPL libraries/link failed).
+    const VkPipelineCache cache_for_create =
+        (capture_ir ||
+         vk_pipeline_cache_capped_.load(std::memory_order_acquire))
+            ? VK_NULL_HANDLE
+            : vk_pipeline_cache_;
     result = dfn.vkCreateGraphicsPipelines(
-        device, capture_ir ? VK_NULL_HANDLE : vk_pipeline_cache_, 1,
+        device, cache_for_create, 1,
         &pipeline_create_info, nullptr, &pipeline);
   }
   if (result == VK_SUCCESS) {
     // Mark the persistent VkPipelineCache dirty so EndSubmission re-saves it.
-    vk_pipeline_cache_dirty_.store(true, std::memory_order_relaxed);
+    if (!vk_pipeline_cache_capped_.load(std::memory_order_acquire)) {
+      vk_pipeline_cache_dirty_.store(true, std::memory_order_relaxed);
+    }
     if (capture_statistics) {
       LogPipelineStatistics(
           *vulkan_device, pipeline,
@@ -4430,7 +4463,7 @@ bool VulkanPipelineCache::EnsurePipelineCreated(
     }
     // If we published a fast-linked GPL pipeline, schedule a low-priority
     // background LTO link pass to hot-swap an optimized handle once idle.
-    if (gpl_fast_linked && !creation_threads_.empty() &&
+    if (gpl_enable_lto_ && gpl_fast_linked && !creation_threads_.empty() &&
         !creation_threads_shutdown_.load(std::memory_order_relaxed) &&
         !creation_arguments.pipeline->second.lto_queued.exchange(
             true, std::memory_order_acq_rel)) {
@@ -4622,8 +4655,18 @@ void VulkanPipelineCache::InitializeShaderStorage(
   std::memcpy(pipeline_cache_identity.uuid,
               vulkan_device->properties().pipelineCacheUUID,
               pipeline_cache_file::kUuidSize);
+  const bool is_turnip =
+      vulkan_device->properties().driverID == VK_DRIVER_ID_MESA_TURNIP;
+#if XE_PLATFORM_ANDROID || XE_PLATFORM_xendroid
+  constexpr bool is_android = true;
+#else
+  constexpr bool is_android = false;
+#endif
+  const uint64_t max_bytes =
+      pipeline_cache_file::SelectMaxBytes(is_android, is_turnip);
+  vk_pipeline_cache_capped_.store(false, std::memory_order_release);
   vk_pipeline_cache_store_ = std::make_unique<pipeline_cache_file::Store>(
-      vk_pipeline_cache_path_, pipeline_cache_identity);
+      vk_pipeline_cache_path_, pipeline_cache_identity, max_bytes);
   vk_pipeline_cache_saved_since_init_.store(false, std::memory_order_relaxed);
   std::string pipeline_cache_load_description;
   std::vector<uint8_t> pipeline_cache_data =
@@ -4632,6 +4675,14 @@ void VulkanPipelineCache::InitializeShaderStorage(
          xe::path_to_utf8(vk_pipeline_cache_path_.filename()),
          pipeline_cache_identity.Tag(), pipeline_cache_load_description,
          pipeline_cache_data.size());
+  if (pipeline_cache_data.empty() &&
+      pipeline_cache_load_description.find("too large") != std::string::npos) {
+    XELOGW(
+        "VkPipelineCache {} exceeds {} MiB limit ({}); skipping oversized "
+        "cache to protect memory/Scudo pools",
+        xe::path_to_utf8(vk_pipeline_cache_path_.filename()), max_bytes >> 20,
+        pipeline_cache_load_description);
+  }
 
   // Recreate the VkPipelineCache with the loaded data.
   if (vk_pipeline_cache_ != VK_NULL_HANDLE) {
@@ -4960,6 +5011,17 @@ void VulkanPipelineCache::SaveVkPipelineCacheFromHandle(
   if (dfn.vkGetPipelineCacheData(device, cache_handle, &cache_size, nullptr) ==
           VK_SUCCESS &&
       cache_size > 0) {
+    if (cache_size > vk_pipeline_cache_store_->max_bytes()) {
+      if (!vk_pipeline_cache_capped_.exchange(true,
+                                              std::memory_order_acq_rel)) {
+        XELOGW(
+            "VkPipelineCache {} size {} exceeds {} byte cap; capping cache "
+            "to protect memory/Scudo pools",
+            xe::path_to_utf8(vk_pipeline_cache_path_.filename()), cache_size,
+            vk_pipeline_cache_store_->max_bytes());
+      }
+      return;
+    }
     std::vector<uint8_t> cache_data(cache_size);
     // If cache_handle is the live cache (fallback when vkMergePipelineCaches
     // failed), creation threads may grow it between calls and return
@@ -4985,7 +5047,8 @@ void VulkanPipelineCache::SaveVkPipelineCacheFromHandle(
 }
 
 void VulkanPipelineCache::SaveVkPipelineCacheAsync() {
-  if (!vk_pipeline_cache_active_.load(std::memory_order_acquire) ||
+  if (vk_pipeline_cache_capped_.load(std::memory_order_acquire) ||
+      !vk_pipeline_cache_active_.load(std::memory_order_acquire) ||
       vk_pipeline_cache_ == VK_NULL_HANDLE) {
     return;
   }
@@ -5045,8 +5108,9 @@ void VulkanPipelineCache::ShutdownShaderStorage() {
   storage_writer_.ShutdownShaderStorage();
 
   // Persist any final dirty delta (or initial save if none ran yet).
-  if (vk_pipeline_cache_dirty_.exchange(false, std::memory_order_acq_rel) ||
-      !vk_pipeline_cache_saved_since_init_.load(std::memory_order_acquire)) {
+  if (!vk_pipeline_cache_capped_.load(std::memory_order_acquire) &&
+      (vk_pipeline_cache_dirty_.exchange(false, std::memory_order_acq_rel) ||
+       !vk_pipeline_cache_saved_since_init_.load(std::memory_order_acquire))) {
     SaveVkPipelineCacheSync();
   }
   {
@@ -5055,6 +5119,7 @@ void VulkanPipelineCache::ShutdownShaderStorage() {
     vk_pipeline_cache_store_.reset();
     vk_pipeline_cache_dirty_.store(false, std::memory_order_relaxed);
     vk_pipeline_cache_saved_since_init_.store(false, std::memory_order_relaxed);
+    vk_pipeline_cache_capped_.store(false, std::memory_order_relaxed);
   }
 
   shader_storage_file_flush_needed_ = false;

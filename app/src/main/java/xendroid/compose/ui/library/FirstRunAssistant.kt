@@ -69,6 +69,7 @@ import java.util.Locale
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import xendroid.compose.ui.design.xdBackdrop
 import xendroid.compose.R
 import xendroid.compose.core.AllFilesAccess
 import xendroid.compose.core.EmulatorRuntime
@@ -97,6 +98,8 @@ import xendroid.compose.ui.design.verticalScrollFade
 import xendroid.compose.ui.profile.ProfileAvatar
 import xendroid.compose.ui.settings.InputModeOption
 import xendroid.compose.ui.settings.SettingLevelOption
+import xendroid.compose.ui.settings.X360ExperienceOption
+import xendroid.compose.ui.design.xdRound
 
 /** The assistant's steps, in order. */
 enum class FirstRunStep { PHONE, GAMES, LOCALE, PROFILE, USE }
@@ -151,7 +154,7 @@ fun FirstRunAssistant(
         LaunchedEffect(step, c.controller, windowFocused) {
             if (c.controller) { withFrameNanos { }; runCatching { primary.requestFocus() } }
         }
-        BoxWithConstraints(Modifier.fillMaxSize().background(c.bg).windowInsetsPadding(WindowInsets.safeDrawing)) {
+        BoxWithConstraints(Modifier.fillMaxSize().xdBackdrop(c).windowInsetsPadding(WindowInsets.safeDrawing)) {
             val wide = maxWidth > maxHeight
             val body: @Composable (Modifier) -> Unit = { modifier ->
                 Column(modifier.verticalScroll(rememberScrollState()).padding(horizontal = if (wide) 32.dp else 20.dp, vertical = 22.dp)) {
@@ -226,7 +229,7 @@ private fun StepItem(s: FirstRunStep, current: FirstRunStep, onStep: (FirstRunSt
     val c = Xd.colors
     val done = s.ordinal < current.ordinal
     val on = s == current
-    val shape = RoundedCornerShape(10.dp)
+    val shape = xdRound(10.dp)
     val inView = remember { BringIntoViewRequester() }
     LaunchedEffect(on) { if (on) { withFrameNanos { }; inView.bringIntoView() } }
     Row(
@@ -361,7 +364,7 @@ private fun GamesStep(folderReady: Boolean, folders: List<String>, gamesFound: I
             val coverScroll = rememberScrollState()
             Row(Modifier.horizontalScrollFade(coverScroll).horizontalScroll(coverScroll), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 covers.take(10).forEach { art ->
-                    AsyncImage(art, null, Modifier.width(54.dp).aspectRatio(0.75f).clip(RoundedCornerShape(7.dp)), contentScale = ContentScale.Crop)
+                    AsyncImage(art, null, Modifier.width(54.dp).aspectRatio(0.75f).clip(xdRound(7.dp)), contentScale = ContentScale.Crop)
                 }
             }
         }
@@ -463,6 +466,7 @@ private fun UseStep() {
     StepHead(stringResource(R.string.xd_fr_step_use))
     XdCard(Modifier.fillMaxWidth()) {
         InputModeOption()
+        X360ExperienceOption(showOpenDashboard = false)
         SettingLevelOption(level) { level = it }
     }
     XdCard(Modifier.fillMaxWidth(), title = stringResource(R.string.fr_driver), icon = XdIcons.chip) {

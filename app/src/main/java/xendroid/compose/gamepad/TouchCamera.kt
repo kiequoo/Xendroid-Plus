@@ -14,12 +14,15 @@ data class Deflection(val x: Float, val y: Float)
  */
 class TouchCamera(
     /** Finger speed, in px per ms, that gives full deflection. */
-    private val fullSpeedPxPerMs: Float,
+    private var fullSpeedPxPerMs: Float,
     /** Weight of the newest sample (1 = no smoothing). */
     private val smoothing: Float = 0.5f,
     /** No movement for this long means the finger rests: no more turning. */
     val idleMs: Long = 48,
 ) {
+    fun updateSpeed(pxPerMs: Float) {
+        fullSpeedPxPerMs = pxPerMs
+    }
     private var pointer: Long? = null
     private var lastX = 0f
     private var lastY = 0f

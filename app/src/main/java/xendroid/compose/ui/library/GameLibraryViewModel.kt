@@ -143,9 +143,55 @@ class GameLibraryViewModel(
     private val _activity = MutableStateFlow<Map<String, xendroid.compose.sessions.TitleActivity>>(emptyMap())
     val activity: StateFlow<Map<String, xendroid.compose.sessions.TitleActivity>> = _activity.asStateFlow()
 
+    /**
+     * Play time per profile: the profile's XUID (upper case), then each Title ID and how long that profile played it,
+     * from the finished runs that recorded who was signed in as P1 (a run from before that was recorded is no one's).
+     */
+    private val _profilePlay = MutableStateFlow<Map<String, Map<String, Long>>>(emptyMap())
+    val profilePlay: StateFlow<Map<String, Map<String, Long>>> = _profilePlay.asStateFlow()
+
     /** Redesign: each title's latest own compatibility result, for the library's cards. */
     private val _compat = MutableStateFlow<Map<String, xendroid.compose.compatibility.CompatStatus>>(emptyMap())
     val compat: StateFlow<Map<String, xendroid.compose.compatibility.CompatStatus>> = _compat.asStateFlow()
+
+    /** v0.5.2: live open lobby counts per Title ID from Xenia-WebServices (throttled, offline-safe). */
+    private val webServicesClient = xendroid.compose.core.XeniaWebServicesClient()
+    private val _liveStats = MutableStateFlow<Map<String, xendroid.compose.core.XeniaWebServicesClient.TitleLiveStats>>(emptyMap())
+    val liveStats: StateFlow<Map<String, xendroid.compose.core.XeniaWebServicesClient.TitleLiveStats>> = _liveStats.asStateFlow()
+    @Volatile private var lastLiveStatsFetchMs = -1L
+
+    fun refreshLiveStats(force: Boolean = false) {
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (!force && lastLiveStatsFetchMs >= 0L &&
+            now - lastLiveStatsFetchMs < xendroid.compose.core.XeniaWebServicesClient.DEFAULT_CACHE_TTL_MS
+        ) return
+        lastLiveStatsFetchMs = now
+        viewModelScope.launch(Dispatchers.IO) {
+            val cm = appContext.getSystemService(android.net.ConnectivityManager::class.java)
+            val caps = cm?.activeNetwork?.let { cm.getNetworkCapabilities(it) }
+            if (cm != null && (caps == null || !caps.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET))) {
+                return@launch
+            }
+            val apiAddress = runCatching {
+                val handle = xendroid.compose.settings.ConfigStore(appContext).openLiveSnapshot()
+                try {
+                    handle.getString(
+                        xendroid.compose.core.SystemLink.LIVE_SECTION,
+                        xendroid.compose.core.SystemLink.LIVE_API_ADDRESS,
+                    )
+                } finally {
+                    handle.closeDiscard()
+                }
+            }.getOrNull()?.trim()?.trim('"')?.takeIf { it.isNotEmpty() }
+                ?: xendroid.compose.core.SystemLink.DEFAULT_API_ADDRESS
+            runCatching {
+                val stats = webServicesClient.fetchTitleStats(apiAddress, forceRefresh = force)
+                _liveStats.value = stats
+            }.onFailure {
+                Log.d("GameLibrary", "Live lobby stats unavailable: ${it.message}")
+            }
+        }
+    }
 
     /** Compatibility reports and the last finished run of the game whose sheet is open. */
     data class GameDetails(
@@ -370,9 +416,33 @@ class GameLibraryViewModel(
         }
     }
 
+    /** The player the Xbox 360 Experience shows: who plays as P1, and whether and when their picture was last written (a new picture changes [avatarStamp]). */
+    data class ActivePlayer(val xuid: String, val gamertag: String, val hasAvatar: Boolean, val avatarStamp: Long)
+
+    private val _activePlayer = MutableStateFlow<ActivePlayer?>(null)
+    val activePlayer: StateFlow<ActivePlayer?> = _activePlayer.asStateFlow()
+
     private fun refreshActiveProfile() {
         val xuid = configuredXuid()
-        _activeProfile.value = localProfiles().firstOrNull { it.xuid.equals(xuid, ignoreCase = true) }?.gamertag
+        val mine = EmulatorRuntime.emulator
+            ?.list_profiles(ContentPaths.contentRoot().absolutePath)
+            ?.toList().orEmpty()
+            .firstOrNull { it.xuid.equals(xuid, ignoreCase = true) }
+        _activeProfile.value = mine?.let { it.gamertag.orEmpty() }
+        _activePlayer.value = mine?.let {
+            val tile = xendroid.compose.core.ProfilePaths.tile64Path(it.xuid)
+            ActivePlayer(it.xuid, it.gamertag.orEmpty(), it.hasAvatar, if (it.hasAvatar) tile.lastModified() else 0L)
+        }
+    }
+
+    /** Reads who plays again: a profile renamed or given a picture in its own screen shows when the dashboard comes back. */
+    fun refreshPlayer() {
+        viewModelScope.launch(Dispatchers.IO) {
+            runCatching {
+                EmulatorRuntime.ensureLoaded()
+                refreshActiveProfile()
+            }.onFailure { Log.w("GameLibrary", "Reading the active profile failed", it) }
+        }
     }
 
     /** U11: launch as the configured profile, or ask (see [xendroid.compose.data.ProfilePick]).
@@ -395,6 +465,20 @@ class GameLibraryViewModel(
         runCatching { refreshActiveProfile() }
     }
 
+    /** Everyone the Xbox 360 Experience's profile picker offers, with the picture each has as the dashboard shows it (empty when the profiles cannot be read). */
+    suspend fun x360Players(): List<ActivePlayer> = withContext(Dispatchers.IO) {
+        runCatching {
+            EmulatorRuntime.ensureLoaded()
+            EmulatorRuntime.emulator
+                ?.list_profiles(ContentPaths.contentRoot().absolutePath)
+                ?.toList().orEmpty()
+                .map {
+                    val tile = xendroid.compose.core.ProfilePaths.tile64Path(it.xuid)
+                    ActivePlayer(it.xuid, it.gamertag.orEmpty(), it.hasAvatar, if (it.hasAvatar) tile.lastModified() else 0L)
+                }
+        }.onFailure { Log.w("GameLibrary", "Reading the profiles for the picker failed", it) }.getOrDefault(emptyList())
+    }
+
     /** L06: played or seen titles that the last scan did not list (file gone, folder away...). */
     private val _missing = MutableStateFlow<List<MissingTitle>>(emptyList())
     val missing: StateFlow<List<MissingTitle>> = _missing.asStateFlow()
@@ -403,16 +487,20 @@ class GameLibraryViewModel(
      *  read of the run records per scan. A [LibraryUiState.Loaded.cached] list is unverified,
      *  so it gets the history only. */
     private suspend fun refreshHistory(loaded: LibraryUiState.Loaded) {
-        val (activity, missing) = withContext(Dispatchers.IO) {
+        val (activity, missing, byProfile) = withContext(Dispatchers.IO) {
             val runs = runCatching { xendroid.compose.sessions.SessionRuns.store().runs() }
                 .onFailure { Log.w("GameLibrary", "Reading play history failed", it) }
                 .getOrDefault(emptyList())
             val missing = if (loaded.cached) null else runCatching {
                 repo.missingTitles(loaded.games, loaded.unavailableRoots, xendroid.compose.sessions.lastGamePaths(runs))
             }.onFailure { Log.w("GameLibrary", "Listing missing games failed", it) }.getOrDefault(emptyList())
-            xendroid.compose.sessions.titleActivityOf(runs).associateBy { it.titleId } to missing
+            val byProfile = runs.filter { it.profileXuid != null }
+                .groupBy { it.profileXuid!!.uppercase() }
+                .mapValues { (_, own) -> xendroid.compose.sessions.titleActivityOf(own).associate { it.titleId to it.playedMs } }
+            Triple(xendroid.compose.sessions.titleActivityOf(runs).associateBy { it.titleId }, missing, byProfile)
         }
         _activity.value = activity
+        _profilePlay.value = byProfile
         missing?.let { _missing.value = it }
         _compat.value = withContext(Dispatchers.IO) {
             runCatching { compatibilityStore.all().mapNotNull { (id, c) -> c.latest?.let { id to it.status } }.toMap() }
@@ -620,7 +708,12 @@ class GameLibraryViewModel(
             }
         }
 
-    fun buildLaunchIntent(game: Game, launchArgs: List<String> = emptyList()): Intent =
+    fun buildLaunchIntent(
+        game: Game,
+        launchArgs: List<String> = emptyList(),
+        consumeStagedInvite: Boolean = true,
+        autoHostP2p: Boolean = false,
+    ): Intent =
         Intent(ACTION_LAUNCH_GAME).apply {
             setPackage(appContext.packageName)          // self; host is in this app
             putExtra(EXTRA_GAME_URI, game.launchUri)
@@ -632,8 +725,17 @@ class GameLibraryViewModel(
             coverFile(game)?.let { putExtra(EXTRA_GAME_ART, it.absolutePath) }
             game.titleId?.let { putExtra(EXTRA_TITLE_ID, it) }
             // R4: this launch's own options, with the token that tells the host they are ours.
-            if (launchArgs.isNotEmpty()) {
-                putExtra(xendroid.compose.EmulatorHostActivity.EXTRA_LAUNCH_ARGS, launchArgs.toTypedArray())
+            val stagedInvite = if (consumeStagedInvite) xendroid.compose.core.StagedP2pInviteStore.consume(appContext) else null
+            if (launchArgs.isNotEmpty() || stagedInvite != null || autoHostP2p) {
+                if (launchArgs.isNotEmpty()) {
+                    putExtra(xendroid.compose.EmulatorHostActivity.EXTRA_LAUNCH_ARGS, launchArgs.toTypedArray())
+                }
+                if (stagedInvite != null) {
+                    putExtra(xendroid.compose.EmulatorHostActivity.EXTRA_P2P_INVITE, stagedInvite)
+                }
+                if (autoHostP2p) {
+                    putExtra(xendroid.compose.EmulatorHostActivity.EXTRA_P2P_AUTO_HOST_OFFER, true)
+                }
                 putExtra(xendroid.compose.EmulatorHostActivity.EXTRA_LAUNCH_TOKEN,
                     xendroid.compose.core.LaunchToken.get(appContext.filesDir))
             }
@@ -691,7 +793,18 @@ class GameLibraryViewModel(
     /** Coil model for a game's tile: the user's cover, else the icon extracted from this file,
      *  else the copy kept by Title ID (L05), else the app_icon drawable resource id. Kept here so
      *  the View carries no IconCache dep. */
-    fun iconFileOrFallback(game: Game): Any = coverFile(game) ?: R.drawable.app_icon
+    fun iconFileOrFallback(game: Game): Any = coverFile(game)?.let { CoverFile(it) } ?: R.drawable.app_icon
+
+    /**
+     * A cover file that is the same model only while the file is: a new picture saved over a
+     * cover's file (the same path) is another model, so what shows it loads it again at once
+     * instead of keeping the old one until it is built anew.
+     */
+    private class CoverFile(file: File) : File(file.path) {
+        private val stamp = file.lastModified() * 31 + file.length()
+        override fun equals(other: Any?) = other is CoverFile && other.path == path && other.stamp == stamp
+        override fun hashCode() = path.hashCode() * 31 + stamp.hashCode()
+    }
 
     private fun coverFile(game: Game): File? =
         covers.displayCover(game.titleId, game.iconCacheName?.let { iconCache.fileFor(it) })
@@ -716,6 +829,66 @@ class GameLibraryViewModel(
             Result.failure(e)
         }
     }
+
+    /**
+     * Looks the box art of [game] up online by its Title ID ([BoxArtScraper]) and keeps it as its
+     * cover, as a picked image would be (the game's own icon can be had back the same way).
+     */
+    /** Makes the picked cover [choice] the cover of [game] (its front, when it's a whole case). */
+    suspend fun useBoxArt(game: Game, choice: xendroid.compose.data.BoxArtScraper.Candidate): Result<Unit> = withContext(Dispatchers.IO) {
+        try {
+            val title = requireNotNull(CoverStore.normalize(game.titleId)) { appContext.getString(xendroid.compose.R.string.x360_boxart_no_id) }
+            val png = xendroid.compose.data.BoxArtScraper.download(choice)
+                ?: error(appContext.getString(xendroid.compose.R.string.x360_boxart_failed))
+            covers.setCustom(title, png)
+            _coverRevision.update { it + 1 }
+            Result.success(Unit)
+        } catch (e: Exception) {
+            if (e is CancellationException) throw e
+            Log.w("GameLibrary", "Saving box art failed", e)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun findBoxArt(game: Game): Result<Unit> = withContext(Dispatchers.IO) {
+        try {
+            val title = requireNotNull(CoverStore.normalize(game.titleId)) { appContext.getString(xendroid.compose.R.string.x360_boxart_no_id) }
+            val png = xendroid.compose.data.BoxArtScraper.find(title)
+                ?: error(appContext.getString(xendroid.compose.R.string.x360_boxart_none))
+            covers.setCustom(title, png)
+            _coverRevision.update { it + 1 }
+            Result.success(Unit)
+        } catch (e: Exception) {
+            if (e is CancellationException) throw e
+            Log.w("GameLibrary", "Finding box art failed", e)
+            Result.failure(e)
+        }
+    }
+
+    /**
+     * Box art for every game of [games] without a cover of the player's yet, one title at a time
+     * (a set's discs share one). [onProgress] hears (done, of); returns how many were found and
+     * how many were looked for.
+     */
+    suspend fun findAllBoxArt(games: List<Game>, onProgress: (Int, Int) -> Unit = { _, _ -> }): BoxArtSweep {
+        val withId = games.filter { CoverStore.normalize(it.titleId) != null }.distinctBy { CoverStore.normalize(it.titleId) }
+        val titles = withId.filter { !hasCustomCover(it) }
+        var found = 0
+        titles.forEachIndexed { i, g ->
+            if (findBoxArt(g).isSuccess) found++
+            onProgress(i + 1, titles.size)
+        }
+        return BoxArtSweep(found = found, looked = titles.size, hadOne = withId.size - titles.size,
+            noId = games.count { CoverStore.normalize(it.titleId) == null })
+    }
+
+    /**
+     * What a sweep for box art came to: [found] of the [looked] titles that were asked for; [hadOne]
+     * were left alone because the player already has a cover for them, and [noId] games have no
+     * Title ID to ask by. Nothing was looked for when [looked] is 0, which is not the same as
+     * nothing being found.
+     */
+    data class BoxArtSweep(val found: Int, val looked: Int, val hadOne: Int, val noId: Int)
 
     suspend fun clearCustomCover(game: Game) {
         withContext(Dispatchers.IO) {
@@ -770,7 +943,7 @@ class GameLibraryViewModel(
     fun createShortcut(game: Game) {
         if (!isPinShortcutSupported || Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
         val sm = appContext.getSystemService<ShortcutManager>() ?: return
-        val intent = buildLaunchIntent(game).apply { action = Intent.ACTION_VIEW }
+        val intent = buildLaunchIntent(game, consumeStagedInvite = false).apply { action = Intent.ACTION_VIEW }
         // No resolving host yet; don't pin a shortcut that goes nowhere.
         if (intent.resolveActivity(appContext.packageManager) == null) return
         val icon = coverFile(game)

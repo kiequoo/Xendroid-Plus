@@ -33,6 +33,23 @@ private fun landscapeDefault(): List<OnScreenControl> = listOf(
     // Back / Start center.
     OnScreenControl.Button(ControlId.BACK, Kc.BACK, "◀", 0.3636f, 0.90f, baseSizeDp = 48f),
     OnScreenControl.Button(ControlId.START, Kc.START, "▶", 0.6364f, 0.90f, baseSizeDp = 48f),
+    // Customizable macros (hidden by default; players enable & place them in the touch editor).
+    OnScreenControl.Button(
+        ControlId.MACRO_1, 0, "X+A", 0.75f, 0.32f,
+        scale = 0.80f, visible = false, baseSizeDp = 58f, comboCodes = MacroButtons.PRESET_X_A,
+    ),
+    OnScreenControl.Button(
+        ControlId.MACRO_2, 0, "Y+B", 0.75f, 0.15f,
+        scale = 0.80f, visible = false, baseSizeDp = 58f, comboCodes = MacroButtons.PRESET_Y_B,
+    ),
+    OnScreenControl.Button(
+        ControlId.MACRO_3, 0, "LB+RB", 0.25f, 0.15f,
+        scale = 0.80f, visible = false, baseSizeDp = 58f, comboCodes = MacroButtons.PRESET_LB_RB,
+    ),
+    OnScreenControl.Button(
+        ControlId.MACRO_4, 0, "LT+RT", 0.25f, 0.32f,
+        scale = 0.80f, visible = false, baseSizeDp = 58f, comboCodes = MacroButtons.PRESET_LT_RT,
+    ),
 )
 
 private fun portraitDefault(): List<OnScreenControl> {
@@ -70,5 +87,22 @@ private fun portraitDefault(): List<OnScreenControl> {
         // Back / Start center.
         OnScreenControl.Button(ControlId.BACK, Kc.BACK, "◀", 0.44f, y(1f), baseSizeDp = 48f),
         OnScreenControl.Button(ControlId.START, Kc.START, "▶", 0.56f, y(1f), baseSizeDp = 48f),
+        // Customizable macros (hidden by default; kept in lower half for portrait split-screen).
+        OnScreenControl.Button(
+            ControlId.MACRO_1, 0, "X+A", 0.62f, y(0.32f),
+            visible = false, baseSizeDp = 58f, comboCodes = MacroButtons.PRESET_X_A,
+        ),
+        OnScreenControl.Button(
+            ControlId.MACRO_2, 0, "Y+B", 0.62f, y(0.12f),
+            visible = false, baseSizeDp = 58f, comboCodes = MacroButtons.PRESET_Y_B,
+        ),
+        OnScreenControl.Button(
+            ControlId.MACRO_3, 0, "LB+RB", 0.38f, y(0.12f),
+            visible = false, baseSizeDp = 58f, comboCodes = MacroButtons.PRESET_LB_RB,
+        ),
+        OnScreenControl.Button(
+            ControlId.MACRO_4, 0, "LT+RT", 0.38f, y(0.32f),
+            visible = false, baseSizeDp = 58f, comboCodes = MacroButtons.PRESET_LT_RT,
+        ),
     ).map { it.withLayout(s = 0.75f) }
 }

@@ -1,6 +1,7 @@
 package xendroid.compose.ui.design
 
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.PathFillType
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
@@ -63,6 +64,34 @@ object XdIcons {
         return b.build()
     }
 
+    /**
+     * The controller of the controller test and the key mapping, from that drawing's own body outline:
+     * hollow, drawn with the set's stroke, with the Guide button as a solid dot at the top. Used for
+     * everything about controllers (controls, the controller test, my games). Tinted like the others.
+     */
+    val controller: ImageVector get() = cache.getOrPut("controller") {
+        // The drawing's own grid (900 x 880): the body spans x 8..872 and y 196..834. The stroke is the
+        // set's 1.9 in 24, scaled to this width and a bit lighter; the margin keeps its edge in view.
+        val b = ImageVector.Builder(name = "controller", defaultWidth = 28.dp, defaultHeight = 28.dp * 704f / 930f,
+            viewportWidth = 930f, viewportHeight = 704f)
+        // Centred at (437, 392), clear of the outline: the top edge there is at y 282, its stroke ends at 312.
+        val guide = "M385 392a52 52 0 1 0 104 0a52 52 0 1 0 -104 0Z"
+        b.group(translationX = 24f, translationY = -164f) {
+            addPath(
+                pathData = PathParser().parsePathString(xendroid.compose.ui.keymap.DrawnController.BODY).toNodes(),
+                stroke = SolidColor(Color.Black),
+                strokeLineWidth = 60f,
+                strokeLineCap = StrokeCap.Round,
+                strokeLineJoin = StrokeJoin.Round,
+            )
+            addPath(pathData = PathParser().parsePathString(guide).toNodes(), fill = SolidColor(Color.Black))
+        }
+        b.build()
+    }
+
+    /** The name the settings screens and cards use for it: the same controller. */
+    val gamepad: ImageVector get() = controller
+
     val play get() = icon("play", """<path d="M8 5.5v13l10.5-6.5z" fill="currentColor" stroke="none"/>""")
     val star get() = icon("star", """<path d="M12 3.6l2.55 5.2 5.7.83-4.12 4.02.97 5.68L12 16.64l-5.1 2.69.97-5.68L3.75 9.63l5.7-.83z"/>""")
     val starFilled get() = icon("starF", """<path d="M12 3.6l2.55 5.2 5.7.83-4.12 4.02.97 5.68L12 16.64l-5.1 2.69.97-5.68L3.75 9.63l5.7-.83z" fill="currentColor"/>""")
@@ -106,7 +135,7 @@ object XdIcons {
     val zip get() = icon("zip", """<path d="M7 3.5h7l4 4V20a.5.5 0 0 1-.5.5h-11A.5.5 0 0 1 6 20V4a.5.5 0 0 1 .5-.5z"/><path d="M11 6h2M11 9h2M11 12h2M11 15v2.5h2V15z"/>""")
     val sliders get() = icon("sliders", """<path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/>""")
     val folder get() = icon("folder", """<path d="M3.5 7a1.5 1.5 0 0 1 1.5-1.5h4.2l2 2H19a1.5 1.5 0 0 1 1.5 1.5v8.5A1.5 1.5 0 0 1 19 19H5a1.5 1.5 0 0 1-1.5-1.5z"/>""")
-    val gamepad get() = icon("gamepad", """<path d="M7.5 7.5h9a4.5 4.5 0 0 1 4.4 5.4l-.6 3a2.6 2.6 0 0 1-4.6 1.1L14.2 15H9.8l-1.5 2a2.6 2.6 0 0 1-4.6-1.1l-.6-3A4.5 4.5 0 0 1 7.5 7.5z"/><path d="M8 10.3v3M6.5 11.8h3"/><circle cx="15.3" cy="11" r=".9" fill="currentColor" stroke="none"/><circle cx="17.3" cy="13" r=".9" fill="currentColor" stroke="none"/>""")
+    // The controller outline is drawn from the top centre with only lines and curves, the left half the exact mirror of the right.
     val speaker get() = icon("speaker", """<path d="M4 9.5h3.5L12 5.8v12.4l-4.5-3.7H4z"/><path d="M15.5 9.2a4 4 0 0 1 0 5.6M18 6.7a7.5 7.5 0 0 1 0 10.6"/>""")
     val monitor get() = icon("monitor", """<rect x="3" y="4.5" width="18" height="12" rx="2"/><path d="M8.5 20h7M12 16.5V20"/>""")
     val cpu get() = icon("cpu", """<rect x="7" y="7" width="10" height="10" rx="1.5"/><path d="M10 3.5V7M14 3.5V7M10 17v3.5M14 17v3.5M3.5 10H7M3.5 14H7M17 10h3.5M17 14h3.5"/>""")
@@ -119,6 +148,9 @@ object XdIcons {
     val battery get() = icon("battery", """<rect x="3.5" y="7.5" width="15" height="9" rx="2"/><path d="M21 10.5v3"/><path d="M6.5 10.5v3M9.5 10.5v3M12.5 10.5v3"/>""")
     val thermo get() = icon("thermo", """<path d="M10 4.5a2 2 0 0 1 4 0v9.3a4 4 0 1 1-4 0z"/><path d="M12 9v6.5"/>""")
     val tv get() = icon("tv", """<rect x="3" y="5" width="18" height="12" rx="2"/><path d="M8 20.5h8"/><path d="M9 2.5l3 2.5 3-2.5"/>""")
+    val power get() = icon("power", """<path d="M12 3.5v8"/><path d="M7.3 6.4a7.2 7.2 0 1 0 9.4 0"/>""")
+    /** A dashboard of tiles: one big, two small, one wide (the Xbox 360 Experience switch). */
+    val tiles get() = icon("tiles", """<rect x="3" y="4" width="10.5" height="10" rx="1.4"/><rect x="15.5" y="4" width="5.5" height="4" rx="1"/><rect x="15.5" y="10" width="5.5" height="4" rx="1"/><rect x="3" y="16" width="18" height="4" rx="1"/>""")
     val eye get() = icon("eye", """<path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z"/><circle cx="12" cy="12" r="2.8"/>""")
     val eyeOff get() = icon("eyeOff", """<path d="M4 4l16 16"/><path d="M9.9 5.8A9.7 9.7 0 0 1 12 5.5c6 0 9.5 6.5 9.5 6.5a17 17 0 0 1-2.9 3.7M6.4 7.3A17 17 0 0 0 2.5 12S6 18.5 12 18.5a9.5 9.5 0 0 0 4.3-1"/>""")
     val move get() = icon("move", """<path d="M12 3v18M3 12h18"/><path d="M9 5.5L12 3l3 2.5M9 18.5L12 21l3-2.5M5.5 9L3 12l2.5 3M18.5 9L21 12l-2.5 3"/>""")
@@ -152,5 +184,20 @@ object XdIcons {
     val keyboard get() = icon("keyboard", """<rect x="2.5" y="6" width="19" height="12" rx="2"/><path d="M6 9.5h.01M9 9.5h.01M12 9.5h.01M15 9.5h.01M18 9.5h.01M6 12.5h.01M9 12.5h.01M12 12.5h.01M15 12.5h.01M18 12.5h.01M8 15.5h8"/>""")
     val message get() = icon("message", """<path d="M4 5.5h16a1 1 0 0 1 1 1v9.5a1 1 0 0 1-1 1H9.5L5 20.5V17H4a1 1 0 0 1-1-1V6.5a1 1 0 0 1 1-1z"/><path d="M7.5 10h9M7.5 13h6"/>""")
     val menu get() = icon("menu", """<path d="M4 7h16M4 12h16M4 17h16"/>""")
-    val dpad get() = icon("dpad", """<path d="M9.5 3.5h5v6h6v5h-6v6h-5v-6h-6v-5h6z"/>""")
+    /**
+     * The console's d-pad, as the button glyphs draw it: a dome (the ring), the cross with its
+     * inside corners rounded, and the triangle of the arm that is meant cut out of it.
+     */
+    val dpad get() = cache.getOrPut("dpad") {
+        val ring = PathParser().parsePathString("M12,2.6 a9.4,9.4 0 1,0 0,18.8 a9.4,9.4 0 1,0 0,-18.8 Z").toNodes()
+        val cross = PathParser().parsePathString(
+            "M9,5 L15,5 L15,7.6 Q15,9 16.4,9 L19,9 L19,15 L16.4,15 Q15,15 15,16.4 L15,19 L9,19 L9,16.4 Q9,15 7.6,15 " +
+                "L5,15 L5,9 L7.6,9 Q9,9 9,7.6 Z " +
+                "M6.4,12 L8.4,10.6 L8.4,13.4 Z",
+        ).toNodes()
+        ImageVector.Builder(name = "dpad", defaultWidth = 24.dp, defaultHeight = 24.dp, viewportWidth = 24f, viewportHeight = 24f)
+            .addPath(pathData = ring, stroke = SolidColor(Color.Black), strokeLineWidth = 1.9f, strokeLineCap = StrokeCap.Round, strokeLineJoin = StrokeJoin.Round)
+            .addPath(pathData = cross, pathFillType = PathFillType.EvenOdd, fill = SolidColor(Color.Black))
+            .build()
+    }
 }

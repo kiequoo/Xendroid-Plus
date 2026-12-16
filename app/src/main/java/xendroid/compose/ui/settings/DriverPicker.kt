@@ -34,7 +34,6 @@ import xendroid.compose.ui.library.formatSize
 @Composable
 fun DriverPickerSheet(s: Setting, editing: SettingsEditing, onManage: (() -> Unit)?, onDismiss: () -> Unit) {
     val context = LocalContext.current
-    val c = Xd.colors
     var installed by remember { mutableStateOf<List<InstalledDriverPackage>?>(null) }
     LaunchedEffect(Unit) {
         installed = withContext(Dispatchers.IO) {
@@ -49,6 +48,7 @@ fun DriverPickerSheet(s: Setting, editing: SettingsEditing, onManage: (() -> Uni
             if (onManage != null) XdButton(stringResource(R.string.xd_drv_manage), { onDismiss(); onManage() }, icon = XdIcons.chip)
             XdButton(stringResource(R.string.xd_done), onDismiss, kind = XdButtonKind.PRIMARY)
         }) {
+        val c = Xd.colors
         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
             if (editing.forGame) {
                 val inherit = editing.globalRaw(s)

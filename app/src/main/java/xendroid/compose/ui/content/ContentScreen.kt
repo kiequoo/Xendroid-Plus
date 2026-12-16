@@ -70,6 +70,7 @@ import xendroid.compose.ui.design.XdSheet
 import xendroid.compose.ui.design.XdText
 import xendroid.compose.ui.design.XdTwoColumns
 import xendroid.compose.ui.library.FolderBrowserScreen
+import xendroid.compose.ui.design.xdRound
 
 object ContentSections {
     const val INSTALLED = "installed"
@@ -214,20 +215,20 @@ fun ContentScreen(
         is DeleteState.Confirm -> XdSheet(onDismiss = vm::dismiss, title = stringResource(R.string.cm_remove_title), actions = {
             XdButton(stringResource(R.string.common_cancel), vm::dismiss, kind = XdButtonKind.GHOST)
             XdButton(stringResource(R.string.pf_trash), { vm.delete(d.item) }, kind = XdButtonKind.DANGER)
-        }) { Text(stringResource(R.string.cm_remove_text, d.item.displayName), style = XdText.body, color = c.fg2) }
+        }) { Text(stringResource(R.string.cm_remove_text, d.item.displayName), style = XdText.body, color = Xd.colors.fg2) }
         is DeleteState.TrashFull -> XdSheet(onDismiss = vm::dismiss, title = stringResource(R.string.cm_trash_full), actions = {
             XdButton(stringResource(R.string.common_cancel), vm::dismiss, kind = XdButtonKind.GHOST)
             XdButton(stringResource(R.string.cm_empty_trash), vm::requestEmptyTrash, kind = XdButtonKind.GHOST)
             XdButton(stringResource(R.string.cm_delete_for_good), { vm.deleteForGood(d.item) }, kind = XdButtonKind.DANGER)
-        }) { Text(stringResource(R.string.cm_trash_full_text, size(d.used), size(d.quota), d.item.displayName), style = XdText.body, color = c.fg2) }
+        }) { Text(stringResource(R.string.cm_trash_full_text, size(d.used), size(d.quota), d.item.displayName), style = XdText.body, color = Xd.colors.fg2) }
         is DeleteState.ConfirmPurge -> XdSheet(onDismiss = vm::dismiss, title = stringResource(R.string.cm_delete_for_good_title), actions = {
             XdButton(stringResource(R.string.common_cancel), vm::dismiss, kind = XdButtonKind.GHOST)
             XdButton(stringResource(R.string.common_delete), { vm.purge(d.entry) }, kind = XdButtonKind.DANGER)
-        }) { Text(stringResource(R.string.cm_delete_for_good_text, d.entry.displayName, size(d.entry.bytes)), style = XdText.body, color = c.fg2) }
+        }) { Text(stringResource(R.string.cm_delete_for_good_text, d.entry.displayName, size(d.entry.bytes)), style = XdText.body, color = Xd.colors.fg2) }
         DeleteState.ConfirmEmptyTrash -> XdSheet(onDismiss = vm::dismiss, title = stringResource(R.string.cm_empty_title), actions = {
             XdButton(stringResource(R.string.common_cancel), vm::dismiss, kind = XdButtonKind.GHOST)
             XdButton(stringResource(R.string.cm_empty_trash), { vm.purge(null) }, kind = XdButtonKind.DANGER)
-        }) { Text(stringResource(R.string.cm_empty_text), style = XdText.body, color = c.fg2) }
+        }) { Text(stringResource(R.string.cm_empty_text), style = XdText.body, color = Xd.colors.fg2) }
         DeleteState.Idle -> Unit
     }
 }
@@ -501,7 +502,7 @@ private fun ItemRow(
 @Composable
 private fun Cover(art: Any?, width: Dp) {
     val c = Xd.colors
-    val shape = RoundedCornerShape(7.dp)
+    val shape = xdRound(7.dp)
     if (art != null) AsyncImage(art, null, Modifier.width(width).aspectRatio(0.75f).clip(shape), contentScale = ContentScale.Crop)
     else Box(Modifier.width(width).aspectRatio(0.75f).clip(shape).background(c.s2), contentAlignment = Alignment.Center) {
         Icon(XdIcons.disc, null, Modifier.size(width * 0.45f), tint = c.fg3)

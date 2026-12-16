@@ -52,7 +52,15 @@ constexpr uint32_t kFormatVersion = 1;
 constexpr size_t kEnvelopeSize = 32;
 constexpr size_t kVulkanHeaderSize = 32;
 constexpr uint64_t kDefaultMaxBytes = uint64_t(256) << 20;
+constexpr uint64_t kTurnipAndroidMaxBytes = uint64_t(48) << 20;
+constexpr uint64_t kAndroidDefaultMaxBytes = uint64_t(128) << 20;
 constexpr size_t kMaxArchivesPerStem = 4;
+
+constexpr uint64_t SelectMaxBytes(bool is_android, bool is_turnip) {
+  if (is_android && is_turnip) return kTurnipAndroidMaxBytes;
+  if (is_android) return kAndroidDefaultMaxBytes;
+  return kDefaultMaxBytes;
+}
 
 struct Identity {
   uint32_t vendor_id = 0;
@@ -302,6 +310,10 @@ class Store {
   bool Save(const uint8_t* data, size_t size, std::string& description) {
     std::error_code ec;
     description.clear();
+    if (size > max_bytes_) {
+      description = "blob exceeds max_bytes limit; skipped";
+      return false;
+    }
     if (main_foreign_) {
       const std::filesystem::path archive = ArchivePath(main_path_, main_identity_);
       std::filesystem::rename(main_path_, archive, ec);
@@ -327,6 +339,7 @@ class Store {
   }
 
   const std::filesystem::path& main_path() const { return main_path_; }
+  uint64_t max_bytes() const { return max_bytes_; }
 
  private:
   std::filesystem::path main_path_;

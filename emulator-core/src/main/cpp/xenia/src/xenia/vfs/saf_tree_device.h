@@ -32,11 +32,14 @@
 #include "xenia/vfs/file.h"
 
 #if XE_PLATFORM_ANDROID || XE_PLATFORM_xendroid
+#include <atomic>
 #include <fcntl.h>
 #include <jni.h>
 #include <sys/mman.h>
 #include <sys/stat.h>
 #include <unistd.h>
+
+#include "xenia/kernel/util/jni_worker_pool.h"
 
 extern jobject g_context;
 #endif
@@ -123,6 +126,97 @@ inline bool ClearJniException(JNIEnv* env) {
   return false;
 }
 
+inline std::atomic<xe::kernel::util::NativeWorkerPool*>& SafJniPoolSlot() {
+  static std::atomic<xe::kernel::util::NativeWorkerPool*> slot{nullptr};
+  return slot;
+}
+
+inline bool& SafJniShutdownFlag() {
+  static bool flag = false;
+  return flag;
+}
+
+inline std::mutex& SafJniPoolMutex() {
+  static std::mutex mutex;
+  return mutex;
+}
+
+inline xe::kernel::util::NativeWorkerPool* GetOrCreateSafJniPool() {
+  std::lock_guard<std::mutex> lock(SafJniPoolMutex());
+  if (SafJniShutdownFlag()) {
+    return nullptr;
+  }
+  auto& slot = SafJniPoolSlot();
+  if (auto* existing = slot.load(std::memory_order_relaxed)) {
+    return existing;
+  }
+  auto* created = new xe::kernel::util::NativeWorkerPool(
+      2,
+      []() {
+        JavaVM* vm = ScopedJniEnv::StoredJavaVm();
+        if (!vm) {
+          return;
+        }
+        JNIEnv* env = nullptr;
+        if (vm->GetEnv(reinterpret_cast<void**>(&env), JNI_VERSION_1_6) ==
+            JNI_EDETACHED) {
+          JavaVMAttachArgs args{JNI_VERSION_1_6, "XeniaSafJni", nullptr};
+          vm->AttachCurrentThread(&env, &args);
+        }
+      },
+      []() {
+        JavaVM* vm = ScopedJniEnv::StoredJavaVm();
+        if (!vm) {
+          return;
+        }
+        JNIEnv* env = nullptr;
+        if (vm->GetEnv(reinterpret_cast<void**>(&env), JNI_VERSION_1_6) ==
+            JNI_OK) {
+          vm->DetachCurrentThread();
+        }
+      });
+  slot.store(created, std::memory_order_release);
+  return created;
+}
+
+inline void ShutdownSafJniPool() {
+  xe::kernel::util::NativeWorkerPool* pool = nullptr;
+  {
+    std::lock_guard<std::mutex> lock(SafJniPoolMutex());
+    SafJniShutdownFlag() = true;
+    pool = SafJniPoolSlot().load(std::memory_order_relaxed);
+  }
+  if (pool) {
+    pool->Shutdown();
+  }
+}
+
+template <typename Fn, typename FallbackFn>
+inline auto RunOnSafJniPool(Fn&& fn, FallbackFn&& fallback) {
+  auto* pool = GetOrCreateSafJniPool();
+  if (!pool) {
+    return fallback();
+  }
+  return pool->RunOrFallback(
+      [fn = std::forward<Fn>(fn), fallback]() mutable {
+        ScopedJniEnv jni;
+        if (!jni) {
+          return fallback();
+        }
+        JNIEnv* env = jni.get();
+        const bool pushed = (env->PushLocalFrame(64) == JNI_OK);
+        if (!pushed) {
+          ClearJniException(env);
+        }
+        auto result = fn(env);
+        if (pushed) {
+          env->PopLocalFrame(nullptr);
+        }
+        return result;
+      },
+      fallback);
+}
+
 inline std::string JStringToStdString(JNIEnv* env, jstring jstr) {
   if (!jstr) {
     return {};
@@ -187,12 +281,7 @@ inline std::string UriToStdString(JNIEnv* env, jobject uri_obj) {
 }
 
 // Opens a read-only detached POSIX file descriptor for any content:// URI.
-inline int OpenUriReadFd(std::string_view uri_str) {
-  ScopedJniEnv jni;
-  if (!jni) {
-    return -1;
-  }
-  JNIEnv* env = jni.get();
+inline int OpenUriReadFdImpl(JNIEnv* env, std::string_view uri_str) {
   jobject uri_obj = ParseAndroidUri(env, uri_str);
   if (!uri_obj) {
     return -1;
@@ -245,6 +334,12 @@ inline int OpenUriReadFd(std::string_view uri_str) {
   }
   env->DeleteLocalRef(pfd);
   return fd;
+}
+
+inline int OpenUriReadFd(std::string_view uri_str) {
+  return RunOnSafJniPool(
+      [uri_str](JNIEnv* env) { return OpenUriReadFdImpl(env, uri_str); },
+      []() { return -1; });
 }
 
 inline uint64_t QueryUriFileSize(std::string_view uri_str) {
@@ -335,14 +430,10 @@ inline std::unique_ptr<xe::filesystem::FileHandle> OpenUriFileHandle(
 
 // Extracts the document_id (or treeDocumentId when the URI is the root of a
 // SAF tree) and builds child document listings in one ContentResolver query.
-inline std::vector<SafChildInfo> ListTreeChildren(
-    std::string_view tree_uri_str, std::string_view parent_doc_id_override = {}) {
+inline std::vector<SafChildInfo> ListTreeChildrenImpl(
+    JNIEnv* env, std::string_view tree_uri_str,
+    std::string_view parent_doc_id_override = {}) {
   std::vector<SafChildInfo> children;
-  ScopedJniEnv jni;
-  if (!jni) {
-    return children;
-  }
-  JNIEnv* env = jni.get();
 
   jobject tree_uri = ParseAndroidUri(env, tree_uri_str);
   if (!tree_uri) {
@@ -523,17 +614,23 @@ inline std::vector<SafChildInfo> ListTreeChildren(
   return children;
 }
 
+inline std::vector<SafChildInfo> ListTreeChildren(
+    std::string_view tree_uri_str,
+    std::string_view parent_doc_id_override = {}) {
+  return RunOnSafJniPool(
+      [tree_uri_str, parent_doc_id_override](JNIEnv* env) {
+        return ListTreeChildrenImpl(env, tree_uri_str, parent_doc_id_override);
+      },
+      []() { return std::vector<SafChildInfo>{}; });
+}
+
 // Given a SAF document URI pointing at a file (e.g. default.xex or an SVOD
 // header file inside a SAF tree), derives its parent document_id inside the
 // same tree (when encoded as ".../tree/<treeId>/document/<parentId>%2F<leaf>").
-inline bool DeriveSafParentDocumentId(std::string_view doc_uri_str,
-                                      std::string& out_parent_doc_id,
-                                      std::string& out_leaf_name) {
-  ScopedJniEnv jni;
-  if (!jni) {
-    return false;
-  }
-  JNIEnv* env = jni.get();
+inline bool DeriveSafParentDocumentIdImpl(JNIEnv* env,
+                                          std::string_view doc_uri_str,
+                                          std::string& out_parent_doc_id,
+                                          std::string& out_leaf_name) {
   jobject uri_obj = ParseAndroidUri(env, doc_uri_str);
   if (!uri_obj) {
     return false;
@@ -591,6 +688,17 @@ inline bool DeriveSafParentDocumentId(std::string_view doc_uri_str,
   return false;
 }
 
+inline bool DeriveSafParentDocumentId(std::string_view doc_uri_str,
+                                      std::string& out_parent_doc_id,
+                                      std::string& out_leaf_name) {
+  return RunOnSafJniPool(
+      [doc_uri_str, &out_parent_doc_id, &out_leaf_name](JNIEnv* env) {
+        return DeriveSafParentDocumentIdImpl(env, doc_uri_str,
+                                             out_parent_doc_id, out_leaf_name);
+      },
+      []() { return false; });
+}
+
 // Enumerates <header_name>.data/Data* fragments for a multi-file SVOD/GOD
 // container stored on a SAF tree (microSD / USB OTG).
 inline std::vector<SafChildInfo> ListSiblingSvodFragments(
@@ -639,6 +747,7 @@ inline bool DeriveSafParentDocumentId(std::string_view, std::string&,
 inline std::vector<SafChildInfo> ListSiblingSvodFragments(std::string_view) {
   return {};
 }
+inline void ShutdownSafJniPool() {}
 
 #endif  // XE_PLATFORM_ANDROID || XE_PLATFORM_xendroid
 

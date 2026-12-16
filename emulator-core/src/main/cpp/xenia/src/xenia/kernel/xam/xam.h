@@ -96,8 +96,18 @@ struct X_XAMACCOUNTINFO {
     return static_cast<bool>(cached_user_flags & kParentalControlEnabled);
   }
 
+  enum AccountXboxLiveServiceProvider {
+    LiveDisabled = 0,
+    ProductionNet = make_fourcc("PROD"),
+    PartnerNet = make_fourcc("PART")
+  };
+
   XLanguage GetLanguage() const {
     return static_cast<XLanguage>((cached_user_flags & kLanguageMask) >> 25);
+  }
+
+  AccountXboxLiveServiceProvider GetXboxLiveServiceProvider() const {
+    return static_cast<AccountXboxLiveServiceProvider>(network_id.get());
   }
 
   std::string GetGamertagString() const {
@@ -132,6 +142,11 @@ struct X_XAMACCOUNTINFO {
         cached_user_flags |
         (static_cast<uint32_t>(sub_tier) << 20) & kSubscriptionTierMask;
   }
+
+  void SetXboxLiveServiceProvider(
+      AccountXboxLiveServiceProvider service_provider) {
+    network_id = static_cast<uint32_t>(service_provider);
+  }
 };
 static_assert_size(X_XAMACCOUNTINFO, 0x17C);
 
@@ -139,9 +154,14 @@ static_assert_size(X_XAMACCOUNTINFO, 0x17C);
 #define X_USER_GET_SIGNIN_INFO_OFFLINE_XUID_ONLY 0x00000002
 
 #define X_USER_INFO_FLAG_LIVE_ENABLED 0x00000001
+#define X_USER_INFO_FLAG_GUEST 0x00000002
 
 #define X_USER_XUID_OFFLINE 0x00000001
 #define X_USER_XUID_ONLINE 0x00000002
+#define X_USER_XUID_GUEST 0x00000004
+
+#define X_UI_FLAGS_LOCALSIGNIN 0x00000001
+#define X_UI_FLAGS_ONLINEENABLED 0x00000002
 
 #define MAX_FIRSTNAME_SIZE 64
 #define MAX_LASTNAME_SIZE 64
@@ -208,6 +228,11 @@ struct X_DASH_APP_INFO {
   uint32_t unk2;
 };
 static_assert_size(X_DASH_APP_INFO, 0xC);
+
+struct X_DASH_BACKSTACK_DATA {
+  uint8_t unk1[0x314];
+};
+static_assert_size(X_DASH_BACKSTACK_DATA, 0x314);
 
 struct X_GUID {
   xe::be<uint32_t> Data1;
@@ -345,6 +370,38 @@ enum class UserLogonFlags : uint32_t {
   */
 };
 
+enum XPrivilege : uint32_t {
+  XPRIVILEGE_SESSIONS = 189,
+  XPRIVILEGE_BROADCAST = 190,
+  XPRIVILEGE_VIEW_FRIENDS_LIST = 197,
+  XPRIVILEGE_GAME_DVR = 198,
+  XPRIVILEGE_SHARE_KINECT_CONTENT = 199,
+  XPRIVILEGE_MULTIPLAYER_PARTIES = 203,
+  XPRIVILEGE_COMMUNICATION_VOICE_INGAME = 205,
+  XPRIVILEGE_COMMUNICATION_VOICE_SKYPE = 206,
+  XPRIVILEGE_CLOUD_GAMING_MANAGE_SESSION = 207,
+  XPRIVILEGE_CLOUD_GAMING_JOIN_SESSION = 208,
+  XPRIVILEGE_CLOUD_SAVED_GAMES = 209,
+  XPRIVILEGE_SHARE_CONTENT = 211,
+  XPRIVILEGE_UNSAFE_PROGRAMMING = 212,
+  XPRIVILEGE_PREMIUM_CONTENT = 214,
+  XPRIVILEGE_SUBSCRIPTION_CONTENT = 219,
+  XPRIVILEGE_SOCIAL_NETWORK_SHARING = 220,
+  XPRIVILEGE_PII_ACCESS = 221,
+  XPRIVILEGE_PREMIUM_VIDEO = 224,
+  XPRIVILEGE_VIDEO_COMMUNICATIONS = 235,
+  XPRIVILEGE_PURCHASE_CONTENT = 245,
+  XPRIVILEGE_USER_CREATED_CONTENT_FRIENDS_ONLY = 246,
+  XPRIVILEGE_USER_CREATED_CONTENT = 247,
+  XPRIVILEGE_PROFILE_VIEWING_FRIENDS_ONLY = 248,
+  XPRIVILEGE_PROFILE_VIEWING = 249,
+  XPRIVILEGE_COMMUNICATIONS_FRIENDS_ONLY = 251,
+  XPRIVILEGE_COMMUNICATIONS = 252,
+  XPRIVILEGE_MULTIPLAYER_ENABLED_BY_TIER = 253,
+  XPRIVILEGE_MULTIPLAYER_SESSIONS = 254,
+  XPRIVILEGE_ADD_FRIEND = 255,
+};
+
 enum class UserContextDevice : uint32_t {
   BigButton = 3,
   Microphone = 4,
@@ -367,6 +424,21 @@ struct XMP_USER_PLAYLIST_INFO {
 static_assert_size(XMP_USER_PLAYLIST_INFO, 0x334);
 
 constexpr uint32_t MAX_LAUNCH_DATA_SIZE = 0x3FC;
+
+constexpr uint8_t kStatsMaxAmount = 64;
+
+struct X_STATS_DETAILS {
+  xe::be<uint32_t> id;
+  xe::be<uint32_t> stats_amount;
+  xe::be<uint16_t> stats[kStatsMaxAmount];
+};
+static_assert_size(X_STATS_DETAILS, 8 + kStatsMaxAmount * 2);
+
+struct X_TASK_ARGS {
+  be<uint32_t> flags;
+  be<uint32_t> value2;
+};
+static_assert_size(X_TASK_ARGS, 0x8);
 
 enum LoaderLaunchFlags : uint32_t {
   GetSystemVersion = 0x00000040,  // XamUpdateGetCurrentSystemVersion

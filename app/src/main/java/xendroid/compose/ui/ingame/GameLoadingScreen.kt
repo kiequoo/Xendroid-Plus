@@ -53,6 +53,7 @@ import xendroid.compose.ui.design.XdEyebrow
 import xendroid.compose.ui.design.XdHint
 import xendroid.compose.ui.design.XdIcons
 import xendroid.compose.ui.design.XdNote
+import xendroid.compose.ui.design.XdSkin
 import xendroid.compose.ui.design.XdText
 import xendroid.compose.ui.design.rememberCoverColors
 
@@ -99,8 +100,14 @@ fun GameLoadingScreen(
         val c = Xd.colors
         Box(modifier.fillMaxSize().background(Color.Black)) {
             CBackground(art)
+            if (XdSkin.x360) X360LoadingLights()
             BoxWithConstraints(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
                 val portrait = maxHeight > maxWidth
+                // The Xbox 360 Experience has a page of its own for this (X360GameLoading.kt).
+                if (XdSkin.x360) {
+                    X360GameLoadingBody(status, started, art, name, smart, details, portrait)
+                    return@BoxWithConstraints
+                }
                 val cover: @Composable (Dp) -> Unit = { w ->
                     if (art != null) Box(Modifier.width(w)) { GameCover(art, name.orEmpty(), smart, radius = 12.dp) }
                 }
@@ -156,32 +163,44 @@ fun GameLoadingScreen(
     }
 }
 
+/** One stage of the start for the page to show: its words, whether it is done or going on now, and the time it took once done. */
+internal data class StepLine(val text: String, val done: Boolean, val now: Boolean, val took: String?)
+
+/** The four stages, each done (with the time it took), going on now, or still to come. */
+@Composable
+internal fun bootStepLines(status: BootStatus, started: Map<BootStatus.Stage, Long>): List<StepLine> =
+    BootStatus.Stage.entries.map { stage ->
+        val done = stage.ordinal < status.stage.ordinal
+        val now = stage == status.stage
+        val text = when (stage) {
+            BootStatus.Stage.EMULATOR -> stringResource(R.string.xd_boot_step_emulator)
+            BootStatus.Stage.GAME -> stringResource(R.string.xd_boot_step_game)
+            BootStatus.Stage.GRAPHICS -> if (done || now) pluralStringResource(R.plurals.xd_boot_step_graphics_n,
+                status.pipelines.coerceAtMost(Int.MAX_VALUE.toLong()).toInt(), status.pipelines)
+                else stringResource(R.string.xd_boot_step_graphics)
+            BootStatus.Stage.FIRST_FRAME -> stringResource(R.string.xd_boot_step_first_frame)
+        }
+        val took = if (done) {
+            val from = started[stage] ?: 0L
+            val to = BootStatus.Stage.entries.drop(stage.ordinal + 1).firstNotNullOfOrNull { started[it] } ?: status.seconds
+            stringResource(R.string.xd_boot_seconds, (to - from).coerceAtLeast(0))
+        } else null
+        StepLine(text, done, now, took)
+    }
+
 /** The four stages, each done (with the time it took), going on now, or still to come. */
 @Composable
 private fun Steps(status: BootStatus, started: Map<BootStatus.Stage, Long>, modifier: Modifier = Modifier) {
     val c = Xd.colors
     Column(modifier.widthIn(max = 560.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        for (stage in BootStatus.Stage.entries) {
-            val done = stage.ordinal < status.stage.ordinal
-            val now = stage == status.stage
-            val text = when (stage) {
-                BootStatus.Stage.EMULATOR -> stringResource(R.string.xd_boot_step_emulator)
-                BootStatus.Stage.GAME -> stringResource(R.string.xd_boot_step_game)
-                BootStatus.Stage.GRAPHICS -> if (done || now) pluralStringResource(R.plurals.xd_boot_step_graphics_n,
-                    status.pipelines.coerceAtMost(Int.MAX_VALUE.toLong()).toInt(), status.pipelines)
-                    else stringResource(R.string.xd_boot_step_graphics)
-                BootStatus.Stage.FIRST_FRAME -> stringResource(R.string.xd_boot_step_first_frame)
-            }
-            val took = if (done) {
-                val from = started[stage] ?: 0L
-                val to = BootStatus.Stage.entries.drop(stage.ordinal + 1).firstNotNullOfOrNull { started[it] } ?: status.seconds
-                stringResource(R.string.xd_boot_seconds, (to - from).coerceAtLeast(0))
-            } else null
+        for (line in bootStepLines(status, started)) {
+            val done = line.done
+            val now = line.now
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 Icon(when { done -> XdIcons.checkCircle; now -> XdIcons.refresh; else -> XdIcons.clock }, null, Modifier.size(20.dp),
                     tint = when { done -> c.acc; now -> c.fg; else -> c.fg3 })
-                Text(text, style = XdText.body.copy(fontSize = 15.sp), color = if (done || now) c.fg else c.fg3, modifier = Modifier.weight(1f, fill = false))
-                if (took != null) Text(took, style = XdText.monoSm, color = c.fg3)
+                Text(line.text, style = XdText.body.copy(fontSize = 15.sp), color = if (done || now) c.fg else c.fg3, modifier = Modifier.weight(1f, fill = false))
+                if (line.took != null) Text(line.took, style = XdText.monoSm, color = c.fg3)
             }
         }
     }

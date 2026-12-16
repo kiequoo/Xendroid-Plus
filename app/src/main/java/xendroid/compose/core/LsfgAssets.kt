@@ -32,6 +32,16 @@ object LsfgAssets {
         return file.takeIf { ArchiveFiles.sha256(it) == checksum }?.also { verified = key }
     }
 
+    internal fun formatBuildError(status: Int): String = when (status) {
+        1 -> "DLL file not found or inaccessible (status 1)"
+        2 -> "Unreadable, empty, or oversized (>64 MB) DLL file (status 2)"
+        3 -> "Selected file is not a valid Windows PE DLL (status 3)"
+        4 -> "Incompatible Lossless.dll version: required shader resources not found (status 4)"
+        5 -> "Shader translation (DXBC -> SPIR-V) failed for this DLL (status 5)"
+        6 -> "Failed to write translated shader cache to app storage (status 6)"
+        else -> "LSFG DLL extraction/translation failed (status $status)"
+    }
+
     suspend fun import(context: Context, uri: Uri): File = withContext(Dispatchers.IO) {
         val coroutine = currentCoroutineContext()
         val root = directory(context).apply { mkdirs() }
@@ -52,7 +62,7 @@ object LsfgAssets {
                 val cache = File(target, "$COMPILER.cache")
                 EmulatorRuntime.ensureLoaded()
                 val result = EmulatorRuntime.emulator!!.build_lsfg_cache(temp.path, cache.path)
-                require(result == 0) { "LSFG DLL extraction/translation failed (status $result)" }
+                require(result == 0) { formatBuildError(result) }
                 coroutine.ensureActive()
                 ArchiveFiles.atomicText(File(target, "cache.sha256"), ArchiveFiles.sha256(cache))
                 ArchiveFiles.atomicText(File(root, "selected"), id)

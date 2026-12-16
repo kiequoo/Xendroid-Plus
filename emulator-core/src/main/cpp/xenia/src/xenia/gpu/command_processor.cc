@@ -1929,7 +1929,11 @@ void CommandProcessor::VblankProbeSwap() {
 
 void CommandProcessor::ThrottlePresentation() {
   // Host frame rate limiting based on framerate_limit cvar.
-  const uint32_t framerate_limit = cvars::framerate_limit;
+  uint32_t framerate_limit = cvars::framerate_limit;
+  if (cvars::smart_30fps_lock && framerate_limit > 0 && framerate_limit < 60) {
+    // Keep guest swap loop at full 60 Hz speed; host presentation is capped to 30 Hz in IssueSwap.
+    framerate_limit = 60;
+  }
 
   if (framerate_limit == 0) {
     // No host frame limiting
@@ -2433,12 +2437,15 @@ void CommandProcessor::LogUnexecutablePacket(bool primary) {
 }
 
 void CommandProcessor::InitializeRingBuffer(uint32_t ptr, uint32_t size_log2) {
+  // Hold the worker until both pointers are back at the start of the new ring.
+  write_ptr_index_ = 0xBAADF00D;
   read_ptr_index_ = 0;
   primary_buffer_ptr_ = ptr;
   primary_buffer_size_ = uint32_t(1) << (size_log2 + 3);
 
   std::memset(kernel_state_->memory()->TranslatePhysical(primary_buffer_ptr_),
               0, primary_buffer_size_);
+  write_ptr_index_ = 0;
 }
 
 void CommandProcessor::EnableReadPointerWriteBack(uint32_t ptr,
@@ -3235,17 +3242,24 @@ CommandProcessor::PendingZPDSlot CommandProcessor::GetPendingZPDSlot(
     uint32_t slot_base, uint32_t end_record) const {
   PendingZPDSlot pending_slot;
 
-  for (const auto& report_pair : logical_zpd_reports_) {
-    const ZPDReport& report = report_pair.second;
-    if (!report.ended || report.pending_segments == 0 ||
-        report.slot_base != slot_base) {
+  auto slot_it = zpd_slot_report_handles_.find(slot_base);
+  const size_t slot_report_count =
+      slot_it != zpd_slot_report_handles_.end() ? slot_it->second.size() : 0;
+  for (size_t i = 0; i < slot_report_count; ++i) {
+    const ReportHandle report_handle = slot_it->second[i];
+    auto report_it = logical_zpd_reports_.find(report_handle);
+    if (report_it == logical_zpd_reports_.end()) {
+      continue;
+    }
+    const ZPDReport& report = report_it->second;
+    if (!report.ended || report.pending_segments == 0) {
       continue;
     }
 
     // Wait on the oldest unresolved report for this slot first.
     if (pending_slot.report_handle == kInvalidReportHandle ||
-        report_pair.first < pending_slot.report_handle) {
-      pending_slot.report_handle = report_pair.first;
+        report_handle < pending_slot.report_handle) {
+      pending_slot.report_handle = report_handle;
     }
 
     // Slot reuse needs to be handled carefully in fast mode. Keep the biggest
@@ -3282,6 +3296,39 @@ CommandProcessor::PendingZPDSlot CommandProcessor::GetPendingZPDSlot(
   }
 
   return pending_slot;
+}
+
+CommandProcessor::ZPDReport& CommandProcessor::InsertZPDReport(
+    ReportHandle report_handle, uint32_t slot_base) {
+  // A wrapped handle may still name an old report; drop it from its slot first.
+  EraseZPDReport(report_handle);
+  zpd_slot_report_handles_[slot_base].push_back(report_handle);
+  ZPDReport& report = logical_zpd_reports_[report_handle];
+  report.slot_base = slot_base;
+  return report;
+}
+
+void CommandProcessor::EraseZPDReport(ReportHandle report_handle) {
+  auto report_it = logical_zpd_reports_.find(report_handle);
+  if (report_it != logical_zpd_reports_.end()) {
+    EraseZPDReport(report_it);
+  }
+}
+
+void CommandProcessor::EraseZPDReport(
+    std::unordered_map<ReportHandle, ZPDReport>::iterator report_it) {
+  auto slot_it = zpd_slot_report_handles_.find(report_it->second.slot_base);
+  if (slot_it != zpd_slot_report_handles_.end()) {
+    std::vector<ReportHandle>& handles = slot_it->second;
+    for (size_t i = 0; i < handles.size(); ++i) {
+      if (handles[i] == report_it->first) {
+        handles[i] = handles.back();
+        handles.pop_back();
+        break;
+      }
+    }
+  }
+  logical_zpd_reports_.erase(report_it);
 }
 
 bool CommandProcessor::BeginZPDReport(uint32_t report_address) {
@@ -3330,7 +3377,7 @@ bool CommandProcessor::BeginZPDReport(uint32_t report_address) {
         }
       }
       const ReportHandle dying_handle = zpd_active_segment_.report_handle;
-      logical_zpd_reports_.erase(dying_handle);
+      EraseZPDReport(dying_handle);
       if (zpd_pending_retire_handle_ == dying_handle) {
         ClearStrictZpdPendingRetire();
       }
@@ -3419,8 +3466,7 @@ bool CommandProcessor::BeginZPDReport(uint32_t report_address) {
     report_handle = zpd_next_report_handle_++;
   }
 
-  ZPDReport& logical = logical_zpd_reports_[report_handle];
-  logical.slot_base = slot_base;
+  ZPDReport& logical = InsertZPDReport(report_handle, slot_base);
   logical.slot_sequence_id = slot_sequence_id;
   logical.begin_record = begin_record;
   logical.end_record = end_record;
@@ -3477,7 +3523,7 @@ bool CommandProcessor::EndZPDReport(uint32_t report_address,
   zpd_active_segment_.segment_pending_begin = false;
 
   if (!report_record_base) {
-    logical_zpd_reports_.erase(report_handle);
+    EraseZPDReport(report_handle);
     if (zpd_pending_retire_handle_ == report_handle) {
       ClearStrictZpdPendingRetire();
     }
@@ -3540,7 +3586,7 @@ bool CommandProcessor::EndZPDReport(uint32_t report_address,
 
   if (resolved_immediately) {
     CommitZPDReport(logical, final_value);
-    logical_zpd_reports_.erase(it);
+    EraseZPDReport(it);
     if (zpd_pending_retire_handle_ == report_handle) {
       ClearStrictZpdPendingRetire();
     }
@@ -3599,7 +3645,7 @@ void CommandProcessor::OpenQuerySegment(bool can_close_submission) {
     zpd_stats_.failed++;
     zpd_force_fake_fallback_ = true;
     const ReportHandle failed_handle = zpd_active_segment_.report_handle;
-    logical_zpd_reports_.erase(failed_handle);
+    EraseZPDReport(failed_handle);
     if (zpd_pending_retire_handle_ == failed_handle) {
       ClearStrictZpdPendingRetire();
     }
@@ -3736,7 +3782,7 @@ void CommandProcessor::OnZPDQueryResolved(ReportHandle report_handle,
     if (IsZPDReportCurrent(logical)) {
       CommitZPDReport(logical, final_value);
     }
-    logical_zpd_reports_.erase(it);
+    EraseZPDReport(it);
     if (zpd_pending_retire_handle_ == report_handle) {
       ClearStrictZpdPendingRetire();
     }
@@ -3790,7 +3836,7 @@ void CommandProcessor::OnZPDQueryCountsResolved(
     if (IsZPDReportCurrent(logical)) {
       CommitZPDReport(logical, final_value);
     }
-    logical_zpd_reports_.erase(it);
+    EraseZPDReport(it);
     if (zpd_pending_retire_handle_ == report_handle) {
       ClearStrictZpdPendingRetire();
     }
@@ -4005,7 +4051,7 @@ void CommandProcessor::PumpPendingRetire() {
                                     : 1;
       CommitZPDReport(logical_report->second, fallback_delta);
     }
-    logical_zpd_reports_.erase(logical_report);
+    EraseZPDReport(logical_report);
     ClearStrictZpdPendingRetire();
   }
 }

@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="xd_export_frontend_shortcut">Exportar atalho para frontend (.xendroid)</string>
+    <string name="xd_export_frontend_shortcut_sub">Salvar um arquivo .xendroid para Daijishō, Beacon ou ES-DE</string>
+    <string name="xd_shortcut_exported">Atalho exportado para %1$s</string>
+    <string name="xd_shortcut_export_failed">Não foi possível exportar o atalho de %1$s</string>
+    <string name="xd_power_card_title">Perfis de energia e temperatura</string>
+    <string name="xd_power_card_sub">Ajusta limite de quadros, clock máximo da GPU, escala 1x e ZeroFG de uma só vez.</string>
+    <string name="xd_power_custom">Personalizado</string>
+    <string name="xd_power_economy">Economia</string>
+    <string name="xd_power_economy_sub">30 FPS · 1x · Clocks padrão · ZeroFG desligado</string>
+    <string name="xd_power_balanced">Equilibrado</string>
+    <string name="xd_power_balanced_sub">60 FPS · 1x · Clocks padrão · ZeroFG desligado</string>
+    <string name="xd_power_performance">Desempenho</string>
+    <string name="xd_power_performance_sub">FPS sem limite · 1x · Clocks máximos · ZeroFG desligado</string>
+    <string name="xd_power_applied">Perfil de energia %1$s aplicado</string>
+</resources>

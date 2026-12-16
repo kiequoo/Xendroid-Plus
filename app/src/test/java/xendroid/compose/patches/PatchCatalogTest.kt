@@ -20,7 +20,11 @@ private val V1 = HEADER + patch("60 FPS", "0x1") + patch("No HUD", "0x0")
 private val V2 = HEADER + patch("Widescreen", "0x2") + patch("60 FPS", "0x3")
 
 private class FakeAssets(var files: Map<String, String>) : PatchAssets {
-    override fun list(): List<String> = files.keys.toList()
+    var listCalls = 0
+    override fun list(): List<String> {
+        listCalls++
+        return files.keys.toList()
+    }
     override fun read(fileName: String): String = files.getValue(fileName)
 }
 
@@ -228,5 +232,97 @@ class PatchStoreTest {
         assertEquals(goodV1, File(dir, "$good.base").readText())
         // syncAll() still ran after the isolated failure and updated the toggled file to V2.
         assertEquals(PatchTomlEditor.setEnabled(V2, 1, true), onDisk())
+    }
+
+    @Test fun manualPatchFilesInPatchesDirAreDiscoveredToggledAndRemovable() {
+        val manualName = "555307EE - Import Tuner Challenge.patch.toml"
+        val catalogName = "555307EE - Import Tuner Challange.patch.toml"
+        val itcHeader = "title_name = \"Import Tuner Challenge\"\ntitle_id = \"555307EE\"\nhash = \"1122334455667788\"\n"
+        val itcCatalog = itcHeader + patch("Fix blackscreen", "0x2b0b001a", enabled = false)
+        val itcManual = itcHeader + patch("Fix blackscreen PAL", "0x2b0b0010", enabled = false)
+        assets.files = mapOf(catalogName to itcCatalog)
+        dir.mkdirs()
+        File(dir, manualName).writeText(itcManual)
+
+        val found = store.patchesForTitle("555307EE")
+        assertEquals(listOf(catalogName, manualName), found.map { it.fileName })
+        assertEquals(listOf(false, true), found.map { it.mine })
+
+        store.setEnabled(manualName, 0, true)
+        val updated = store.patchesForTitle("555307EE").single { it.fileName == manualName }
+        assertEquals(listOf(true), updated.entries.map { it.isEnabled })
+        assertFalse(File(dir, catalogName).exists())
+
+        store.removeUserPatch(manualName)
+        assertFalse(File(dir, manualName).exists())
+        assertEquals(listOf(catalogName), store.patchesForTitle("555307EE").map { it.fileName })
+    }
+
+    @Test fun manualPatchDelimitersLowercaseHexValidationAndNPlus1Guard() {
+        val itcHeader = "title_name = \"Import Tuner Challenge\"\ntitle_id = \"555307EE\"\n"
+        val catalogName = "555307EE - Import Tuner Challange.patch.toml"
+        assets.files = mapOf(catalogName to itcHeader + patch("Catalog Fix", "0x1"))
+        dir.mkdirs()
+
+        // Valid manual files using all supported delimiters + lowercase hex.
+        val validManual = listOf(
+            "555307EE - Space.patch.toml",
+            "555307ee.dot.patch.toml",
+            "555307Ee_underscore.patch.toml",
+            "555307EE-dash.patch.toml",
+        )
+        validManual.forEach { File(dir, it).writeText(itcHeader + patch("Manual $it", "0x2")) }
+
+        // Invalid prefixes / unsupported delimiters / case-variant catalog collisions must be ignored.
+        File(dir, "ZZZZZZZZ - BadHex.patch.toml").writeText(itcHeader + patch("Invalid", "0x3"))
+        File(dir, "555307EE+BadDelim.patch.toml").writeText(itcHeader + patch("Invalid", "0x4"))
+        File(dir, "555307ee - Import Tuner Challange.patch.toml")
+            .writeText(itcHeader + patch("Catalog Case Collision", "0x5"))
+
+        // 25 unrelated patch files should not trigger N+1 AssetManager.list() calls.
+        repeat(25) { idx ->
+            val otherTitle = "4D5307%02X".format(idx)
+            File(dir, "$otherTitle - Other$idx.patch.toml").writeText(HEADER + patch("Other", "0x6"))
+        }
+
+        assets.listCalls = 0
+        val found = store.patchesForTitle("555307EE")
+        assertTrue("Expected <= 3 AssetManager.list() calls, got ${assets.listCalls}", assets.listCalls <= 3)
+
+        assertEquals(
+            listOf(
+                catalogName,
+                "555307EE - Space.patch.toml",
+                "555307EE-dash.patch.toml",
+                "555307ee.dot.patch.toml",
+                "555307Ee_underscore.patch.toml",
+            ),
+            found.map { it.fileName },
+        )
+        assertEquals(listOf(false, true, true, true, true), found.map { it.mine })
+
+        validManual.forEach { fileName ->
+            store.setEnabled(fileName, 0, true)
+            assertTrue(store.patchesForTitle("555307EE").single { it.fileName == fileName }.entries.single().isEnabled)
+            store.removeUserPatch(fileName)
+            assertFalse(File(dir, fileName).exists())
+        }
+
+        // Reject case-variant catalog deletion and path traversal.
+        val rejected = listOf(
+            "555307ee - Import Tuner Challange.patch.toml",
+            "../555307EE - Evil.patch.toml",
+            "sub/555307EE - Evil.patch.toml",
+            "sub\\555307EE - Evil.patch.toml",
+        )
+        rejected.forEach { badName ->
+            var threw = false
+            try {
+                store.removeUserPatch(badName)
+            } catch (_: IllegalArgumentException) {
+                threw = true
+            }
+            assertTrue("Expected IllegalArgumentException for $badName", threw)
+        }
     }
 }

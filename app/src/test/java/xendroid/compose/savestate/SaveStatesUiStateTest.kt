@@ -131,7 +131,8 @@ class SaveStatesUiStateTest {
         assertEquals(busy, busy.moveGrid(1, 0, columns = 3))
         assertEquals(busy, busy.selectSlot(0))
         assertEquals(busy, busy.askDeleteSelected())
-        val busyConfirm = busy.copy(confirmDeleteSlot = 1)
+        assertEquals(busy, busy.askReplaceSelected())
+        val busyConfirm = busy.copy(confirm = SaveStateConfirm(SaveStateConfirmKind.DELETE, 1))
         assertEquals(busyConfirm, busyConfirm.moveConfirm(1))
     }
 
@@ -147,9 +148,9 @@ class SaveStatesUiStateTest {
         assertEquals(state.selectSlot(0), state.selectSlot(0).askDeleteSelected())
 
         val asking = state.askDeleteSelected()
-        assertTrue(asking.isConfirmingDelete)
-        assertEquals(2, asking.confirmDeleteSlot)
-        assertEquals(0, asking.confirmDeleteButton) // Cancel safe default
+        assertTrue(asking.isConfirming)
+        assertEquals(SaveStateConfirm(SaveStateConfirmKind.DELETE, 2), asking.confirm)
+        assertEquals(0, asking.confirmButton) // Cancel safe default
 
         // Grid moves are blocked while confirming delete
         assertEquals(asking, asking.moveGrid(1, 0, columns = 3))
@@ -157,17 +158,38 @@ class SaveStatesUiStateTest {
 
         // Confirm buttons toggle cleanly between Cancel (0) and Delete (1)
         val onDelete = asking.moveConfirm(1)
-        assertEquals(1, onDelete.confirmDeleteButton)
-        assertEquals(1, onDelete.moveConfirm(1).confirmDeleteButton)
+        assertEquals(1, onDelete.confirmButton)
+        assertEquals(1, onDelete.moveConfirm(1).confirmButton)
         val backToCancel = onDelete.moveConfirm(-1)
-        assertEquals(0, backToCancel.confirmDeleteButton)
+        assertEquals(0, backToCancel.confirmButton)
 
         // Cancel clears prompt without changing selectedSlot
-        val cancelled = onDelete.cancelDelete()
-        assertFalse(cancelled.isConfirmingDelete)
-        assertNull(cancelled.confirmDeleteSlot)
-        assertEquals(0, cancelled.confirmDeleteButton)
+        val cancelled = onDelete.cancelConfirm()
+        assertFalse(cancelled.isConfirming)
+        assertNull(cancelled.confirm)
+        assertEquals(0, cancelled.confirmButton)
         assertEquals(2, cancelled.selectedSlot)
+    }
+
+    @Test fun savingOverAStateAsksFirstAndTheTwoSectionsTurnOnlyWhenNothingIsUnderWay() {
+        val state = SaveStatesUiState(
+            titleId = "545407F2",
+            slots = sixSlots(occupiedIndices = setOf(2)),
+            selectedSlot = 2,
+            canSaveStatus = SaveStateOpStatus.OK,
+        )
+
+        // A slot with a state in it asks before it is written over, with Cancel in focus; an empty one is just saved.
+        assertTrue(state.saveReplaces)
+        val asking = state.askReplaceSelected()
+        assertEquals(SaveStateConfirm(SaveStateConfirmKind.REPLACE, 2), asking.confirm)
+        assertEquals(0, asking.confirmButton)
+        assertEquals(state.selectSlot(0), state.selectSlot(0).askReplaceSelected())
+
+        // The sections turn when idle, and not while a question is up.
+        assertEquals(SaveStatesSection.LOAD, state.showSection(SaveStatesSection.LOAD).section)
+        assertEquals(state, state.showSection(SaveStatesSection.SAVE))
+        assertEquals(asking, asking.showSection(SaveStatesSection.LOAD))
     }
 
     @Test fun corruptAndWrongGameSlotsBlockLoadButAllowOverwriteSaveAndDelete() {

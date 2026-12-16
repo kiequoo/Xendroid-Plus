@@ -18,6 +18,7 @@
 #include "third_party/fmt/include/fmt/format.h"
 #include "xenia/base/string.h"
 #include "xenia/kernel/title_id_utils.h"
+#include "xenia/kernel/util/net_utils.h"
 #include "xenia/kernel/xam/user_profile.h"
 #include "xenia/xbox.h"
 
@@ -31,6 +32,8 @@ namespace xe {
 namespace kernel {
 namespace xam {
 class UserTracker;
+class ContentManager;
+class FriendsManager;
 }  // namespace xam
 }  // namespace kernel
 }  // namespace xe
@@ -53,10 +56,24 @@ inline const std::string kDashboardStringID =
 constexpr std::string_view kDefaultMountFormat = "User_{:016X}";
 
 const static inline uint64_t GenerateXuid() {
-  std::random_device rd;
-  std::mt19937 gen(rd());
+  const std::vector<uint8_t> mac_array = GetConsoleMacAddress().to_array();
 
-  return ((uint64_t)0xE03 << 52) + (gen() % (1 << 31));
+  std::random_device rd;
+  std::mt19937_64 gen(rd());
+
+  std::uniform_int_distribution<uint16_t> dis(
+      0, std::numeric_limits<uint16_t>::max());
+
+  uint64_t prefix = 0xE000ULL << 48;
+  uint64_t random = static_cast<uint64_t>(dis(gen)) << 32;
+  uint64_t mac_part = 0;
+
+  mac_part |= static_cast<uint64_t>(mac_array[2]) << 24;
+  mac_part |= static_cast<uint64_t>(mac_array[3]) << 16;
+  mac_part |= static_cast<uint64_t>(mac_array[4]) << 8;
+  mac_part |= mac_array[5];
+
+  return prefix | random | mac_part;
 }
 
 const static inline uint64_t GenerateOnlineXuid() {
@@ -80,21 +97,32 @@ class ProfileManager {
 
   // Loading Profile means load everything
   // Loading Account means load basic data
-  ProfileManager(KernelState* kernel_state, UserTracker* user_tracker);
+  ProfileManager(KernelState* kernel_state, ContentManager* content_manager,
+                 UserTracker* user_tracker);
 
   ~ProfileManager() = default;
 
   bool CreateProfile(const std::string gamertag, bool autologin,
-                     bool default_xuid = false);
+                     bool default_xuid = false, uint32_t reserved_flags = 0,
+                     uint64_t* out_xuid = nullptr);
   bool CreateProfile(const X_XAMACCOUNTINFO* account_info, uint64_t xuid);
 
   bool DeleteProfile(const uint64_t xuid);
 
+  bool ModifyAccount(const uint64_t xuid, X_XAMACCOUNTINFO& account,
+                     std::function<bool(X_XAMACCOUNTINFO& account)> action);
+
+  bool ConvertToXboxLiveEnabledProfile(const uint64_t xuid);
+
+  bool ConvertToOfflineProfile(const uint64_t xuid);
+
   bool MountProfile(const uint64_t xuid, std::string mount_path = "");
   bool DismountProfile(const uint64_t xuid);
+  bool DismountProfile(const std::string_view mount_path);
 
   void Login(const uint64_t xuid, const uint8_t user_index = XUserIndexAny,
              bool notify = true);
+  void LogoutMultiple(const std::map<uint8_t, uint64_t>& profiles);
   void Logout(const uint8_t user_index, bool notify = true);
   void LoginMultiple(const std::map<uint8_t, uint64_t>& profiles);
 
@@ -105,21 +133,33 @@ class ProfileManager {
   void ReloadProfileGpds();
   void SyncProfilesWithConfig();
 
+  UserProfile* GetProfileAny(const uint64_t xuid) const;
   UserProfile* GetProfile(const uint64_t xuid) const;
   UserProfile* GetProfile(const uint8_t user_index) const;
   UserProfile* GetProfileLive(const uint64_t xuid) const;
   uint8_t GetUserIndexAssignedToProfile(const uint64_t xuid) const;
   uint8_t GetUserIndexAssignedToLiveProfile(const uint64_t xuid_online) const;
 
+  std::bitset<XUserMaxUserCount> GetUsedUserSlots() const;
+
   const std::map<uint64_t, X_XAMACCOUNTINFO>* GetAccounts() {
     return &accounts_;
   }
   const X_XAMACCOUNTINFO* GetAccount(const uint64_t xuid);
 
+  std::vector<uint8_t> GetAccountIcon(const uint64_t xuid,
+                                      const XTileType tile_type);
+
   uint32_t GetAccountCount() const {
     return static_cast<uint32_t>(accounts_.size());
   }
   bool IsAnyProfileSignedIn() const { return !logged_profiles_.empty(); }
+  bool IsAnyProfileSlotFree() const {
+    return logged_profiles_.size() < XUserMaxUserCount;
+  }
+  uint32_t SignedInProfilesCount() const {
+    return static_cast<uint32_t>(logged_profiles_.size());
+  }
 
   std::filesystem::path GetProfileContentPath(
       const uint64_t xuid, const uint32_t title_id = -1,
@@ -136,12 +176,17 @@ class ProfileManager {
 
   static bool IsGamertagValid(const std::string gamertag);
 
+  uint64_t GenerateXuidOnline() const { return GenerateOnlineXuid(); }
+
  private:
   void UpdateConfig(const uint64_t xuid, const uint8_t slot);
-  bool CreateAccount(const uint64_t xuid, const std::string gamertag);
+  bool CreateAccount(const uint64_t xuid, const std::string gamertag,
+                     uint32_t reserved_flags = 0);
   bool CreateAccount(const uint64_t xuid, const X_XAMACCOUNTINFO* account);
   bool WriteAccount(const uint64_t xuid, const X_XAMACCOUNTINFO* account);
   bool SetLiveDefaults(X_XAMACCOUNTINFO* account) const;
+  void SetDefaultXboxLiveEnabledAccountSettings(
+      X_XAMACCOUNTINFO& account) const;
 
   std::filesystem::path GetProfilePath(const uint64_t xuid) const;
   std::filesystem::path GetProfilePath(const std::string xuid) const;
@@ -149,12 +194,12 @@ class ProfileManager {
   std::vector<uint64_t> FindProfiles() const;
 
   uint8_t FindFirstFreeProfileSlot() const;
-  std::bitset<XUserMaxUserCount> GetUsedUserSlots() const;
 
   std::map<uint64_t, X_XAMACCOUNTINFO> accounts_;
   std::map<uint8_t, std::unique_ptr<UserProfile>> logged_profiles_;
 
   KernelState* kernel_state_;
+  ContentManager* content_manager_;
   UserTracker* user_tracker_;
 };
 

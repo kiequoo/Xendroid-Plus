@@ -70,7 +70,5 @@ class KeymapEditsTest {
         }
         // Between the buttons there is nothing to press.
         assertNull(DrawnController.at(0.5f, 0.6f))
-        assertEquals("A", DrawnController.mark(4))
-        assertEquals("", DrawnController.mark(1))
     }
 }

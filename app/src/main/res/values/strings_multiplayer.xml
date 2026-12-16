@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="mp_title">Multiplayer (System Link)</string>
+    <string name="mp_subtitle">Play Xbox 360 System Link games over Wi-Fi, VPN, or an online UDP room-code relay.</string>
+    <string name="mp_enable_title">Enable System Link</string>
+    <string name="mp_enable_desc">Turns on System Link networking when launching a game.</string>
+    <string name="mp_mode_relay">Online Room Relay</string>
+    <string name="mp_mode_lan">LAN / VPN</string>
+    <string name="mp_relay_card">Online Relay Server</string>
+    <string name="mp_relay_server_label">Relay server (host:port)</string>
+    <string name="mp_relay_server_hint">relay.example.com:30740</string>
+    <string name="mp_test_ping">Test Ping</string>
+    <string name="mp_testing_ping">Pinging…</string>
+    <string name="mp_ping_ok">Relay reachable: %1$d ms</string>
+    <string name="mp_ping_err">Ping failed: %1$s</string>
+    <string name="mp_ping_invalid">Enter a valid relay address (host or host:port) first.</string>
+    <string name="mp_room_card">Room</string>
+    <string name="mp_room_label">Room code (1–8 letters/digits)</string>
+    <string name="mp_room_hint">HALO3</string>
+    <string name="mp_create_room">Create Room</string>
+    <string name="mp_join_room">Join by Code</string>
+    <string name="mp_copy_invite">Copy Invite</string>
+    <string name="mp_invite_copied">Invite copied to clipboard</string>
+    <string name="mp_room_created">Room %1$s created</string>
+    <string name="mp_room_joined">Joined room %1$s</string>
+    <string name="mp_room_missing">Enter a room code first.</string>
+    <string name="mp_relay_note">Everyone in the same room on the same relay server appears on one virtual LAN (10.250.0.0/24). Launch the game and pick System Link.</string>
+    <string name="mp_lan_card">LAN &amp; VPN Peers</string>
+    <string name="mp_lan_peers_label">Other consoles (VPN IPs)</string>
+    <string name="mp_lan_peers_hint">100.64.0.2, 10.147.17.5</string>
+    <string name="mp_lan_note">Devices on the same Wi-Fi find each other automatically. Add comma-separated IPv4 addresses only for VPNs (ZeroTier, Tailscale) or other subnets.</string>
+</resources>

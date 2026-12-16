@@ -37,6 +37,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import xendroid.compose.ui.design.xdRound
 
 /**
  * One option of the in-game panels (menu, guest dialogs, disc swap), in the redesign's look: a
@@ -65,7 +66,7 @@ fun GuestPanelOption(
     val source = remember { MutableInteractionSource() }
     val pressed by source.collectIsPressedAsState()
     val visualFocus = selected && highlightSelection
-    val shape = RoundedCornerShape(12.dp)
+    val shape = xdRound(12.dp)
     val checked = label.endsWith(" ✓")
     val text = label.removeSuffix(" ✓")
     val cut = if (splitValue) text.indexOf(": ").takeIf { it in 1..48 && '\n' !in text } else null

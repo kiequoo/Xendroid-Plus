@@ -6,6 +6,7 @@
     <string name="xd_area_content">Conteúdo</string>
     <string name="xd_area_profiles">Perfis</string>
     <string name="xd_area_controls">Controles</string>
+    <string name="xd_area_multiplayer">Multiplayer</string>
     <string name="xd_area_drivers">Drivers</string>
     <string name="xd_area_settings">Ajustes</string>
     <string name="xd_back">Voltar</string>
@@ -15,6 +16,7 @@
     <string name="xd_hint_back">Voltar</string>
     <string name="xd_hint_sections">Seções</string>
     <string name="xd_hint_menu">Menu</string>
+    <string name="xd_hint_start">Start</string>
     <string name="xd_guide_no_profile">Sem perfil</string>
     <string name="xd_guide_active">Ativo · P1</string>
     <string name="xd_guide_library">Biblioteca</string>

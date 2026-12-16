@@ -1675,6 +1675,11 @@ VulkanPresenter::ConnectOrReconnectPaintingToSurfaceFromUIThread(
       XELOGW("ZeroFGC0: independent surface unavailable; preserving the "
              "normal XenDroid presenter");
     }
+    if (!connected) {
+      zerofg_bound_selection_.store(ZeroFGSelection::kOff,
+                                    std::memory_order_release);
+      RequestZeroFGMode(0);
+    }
     if (zerofg_vulkan_context_->handoff && connected) {
       zerofg_vulkan_context_->handoff->Arm();
     }
@@ -4136,11 +4141,17 @@ bool VulkanPresenter::ScheduleGuestOutput() {
 
 bool VulkanPresenter::EnsureZeroFGSessionForMode() {
   const ZeroFGSelection requested = GetZeroFGSelection();
-  zerofg_bound_selection_.store(requested, std::memory_order_release);
   zerofg_bound_zero_options_.store(ZeroFGZeroOptions(),
                                    std::memory_order_release);
-  if (requested == ZeroFGSelection::kOff || zerofg_independent_presenter_)
+  if (requested == ZeroFGSelection::kOff) {
+    zerofg_bound_selection_.store(ZeroFGSelection::kOff,
+                                  std::memory_order_release);
     return true;
+  }
+  if (zerofg_independent_presenter_) {
+    zerofg_bound_selection_.store(requested, std::memory_order_release);
+    return true;
+  }
   const bool baseline_available =
       vulkan_device_->properties().apiVersion >= VK_API_VERSION_1_3;
   // A driver that died building ZeroFG's pipelines on the Compat forms keeps
@@ -4197,6 +4208,7 @@ bool VulkanPresenter::EnsureZeroFGSessionForMode() {
       // A retires its swapchain there, and recovers it there on handback.
       zerofg_independent_presenter_->SetMainSurfaceUIRequest(
           [this]() { RequestUIThreadPaintFromExternalThread(); });
+      zerofg_bound_selection_.store(requested, std::memory_order_release);
       zerofg_source_presenter_.store(zerofg_independent_presenter_.get(),
                                      std::memory_order_release);
       XELOGI(
@@ -4218,7 +4230,13 @@ bool VulkanPresenter::EnsureZeroFGSessionForMode() {
         "enabled; preserving the normal XenDroid presenter");
   }
 
-  return zerofg_independent_presenter_ != nullptr;
+  if (!zerofg_independent_presenter_) {
+    zerofg_bound_selection_.store(ZeroFGSelection::kOff,
+                                  std::memory_order_release);
+    RequestZeroFGMode(0);
+    return false;
+  }
+  return true;
 }
 
 bool VulkanPresenter::InitializeSurfaceIndependent() {

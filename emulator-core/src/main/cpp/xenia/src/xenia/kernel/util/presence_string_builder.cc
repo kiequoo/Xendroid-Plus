@@ -9,31 +9,71 @@
 
 #include "xenia/kernel/util/presence_string_builder.h"
 
-#include <charconv>
+#include <regex>
 
-#include "third_party/fmt/include/fmt/format.h"
+#include "xenia/kernel/util/shim_utils.h"
+
 #include "xenia/base/string.h"
 
 namespace xe {
 namespace kernel {
 namespace util {
 
-AttributeStringFormatter::~AttributeStringFormatter() {}
+namespace {
+
+const std::regex& PresenceIdExtractFromSpecifierRegex() {
+  static const std::regex regex(R"((\{c(\d+)\})|(\{p0x([0-9a-fA-F]{8})\}))");
+  return regex;
+}
+
+const std::wregex& FormatSpecifierReplaceFragmentRegex() {
+  static const std::wregex regex(LR"(\{c\d+\}|\{p0x[0-9a-fA-F]{8}\})");
+  return regex;
+}
+
+const std::wregex& ConsecutiveNewlinesRegex() {
+  static const std::wregex regex(LR"(\n+)");
+  return regex;
+}
+
+}  // namespace
+
+AttributeStringFormatter::~AttributeStringFormatter() = default;
 
 AttributeStringFormatter::AttributeStringFormatter(
-    std::string_view attribute_string, XLast* title_xlast,
-    std::map<uint32_t, uint32_t> contexts)
+    std::u16string_view attribute_string, XLast* title_xlast, uint64_t xuid)
     : attribute_string_(attribute_string), attribute_to_string_mapping_() {
-  contexts_ = contexts;
+  offline_xuid = xuid;
+
   title_xlast_ = title_xlast;
 
-  presence_string_ = "";
+  presence_string_ = u"";
+
+  // 58410A3B presence string contains a lot of consecutive newlines replace
+  // with a single newline.
+  std::wstring unformated_attribute_string =
+      std::wstring(attribute_string_.begin(), attribute_string_.end());
+
+  if (std::regex_search(unformated_attribute_string,
+                        ConsecutiveNewlinesRegex())) {
+    auto formatted_attribute_string = std::regex_replace(
+        unformated_attribute_string, ConsecutiveNewlinesRegex(), L"\n");
+
+    attribute_string_ = std::u16string(formatted_attribute_string.begin(),
+                                       formatted_attribute_string.end());
+  }
 
   if (!ParseAttributeString()) {
     return;
   }
 
   BuildPresenceString();
+
+  // Check if presence string is completed
+  attribute_string_ = presence_string_;
+
+  const auto specifiers = GetPresenceFormatSpecifiers();
+  is_complete_ = specifiers.empty();
 }
 
 bool AttributeStringFormatter::ParseAttributeString() {
@@ -56,7 +96,7 @@ void AttributeStringFormatter::BuildPresenceString() {
   presence_string_ = attribute_string_;
 
   for (const auto& entry : attribute_to_string_mapping_) {
-    presence_string_.replace(presence_string_.find(entry.first),
+    presence_string_.replace(presence_string_.find(xe::to_utf16(entry.first)),
                              entry.first.length(), entry.second);
   }
 }
@@ -78,106 +118,143 @@ AttributeStringFormatter::GetAttributeTypeFromSpecifier(
   return AttributeStringFormatter::AttributeType::Unknown;
 }
 
-std::optional<uint32_t> AttributeStringFormatter::GetAttributeIdFromSpecifier(
+std::optional<xam::AttributeKey>
+AttributeStringFormatter::GetAttributeIdFromSpecifier(
     const std::string& specifier,
     const AttributeStringFormatter::AttributeType specifier_type) const {
-  (void)specifier_type;
-  const size_t open = specifier.find("{c");
-  if (open != std::string::npos) {
-    const size_t digits_begin = open + 2;
-    size_t digits_end = digits_begin;
-    while (digits_end < specifier.size() && specifier[digits_end] >= '0' &&
-           specifier[digits_end] <= '9') {
-      ++digits_end;
+  std::smatch string_match;
+  if (std::regex_search(specifier, string_match,
+                        PresenceIdExtractFromSpecifierRegex())) {
+    uint32_t id = 0;
+
+    if (specifier_type == AttributeStringFormatter::AttributeType::Context) {
+      id = string_util::from_string<uint32_t>(string_match[2].str());
     }
-    if (digits_end > digits_begin && digits_end < specifier.size() &&
-        specifier[digits_end] == '}') {
-      uint32_t parsed = 0;
-      const auto res =
-          std::from_chars(specifier.data() + digits_begin,
-                          specifier.data() + digits_end, parsed, 10);
-      if (res.ec == std::errc() && res.ptr == specifier.data() + digits_end) {
-        return parsed;
-      }
+
+    if (specifier_type == AttributeStringFormatter::AttributeType::Property) {
+      id = string_util::from_string<uint32_t>(string_match[4].str(), true);
     }
+
+    return std::make_optional<xam::AttributeKey>(id);
   }
 
   return std::nullopt;
 }
 
-std::string AttributeStringFormatter::GetStringFromSpecifier(
-    std::string_view specifier) const {
+std::u16string AttributeStringFormatter::GetStringFromSpecifier(
+    std::string_view specifier) {
   const AttributeStringFormatter::AttributeType attribute_type =
       GetAttributeTypeFromSpecifier(specifier);
 
   if (attribute_type == AttributeStringFormatter::AttributeType::Unknown) {
-    return "";
+    return u"";
   }
 
   const auto attribute_id =
       GetAttributeIdFromSpecifier(std::string(specifier), attribute_type);
-  if (!attribute_id) {
-    return "";
+
+  if (!attribute_id.has_value()) {
+    return u"";
   }
 
   if (attribute_type == AttributeStringFormatter::AttributeType::Context) {
-    // TODO: Different handling for contexts and properties
-    const auto itr = contexts_.find(attribute_id.value());
+    std::optional<uint32_t> context =
+        kernel_state()->xam_state()->user_tracker()->GetUserContext(
+            offline_xuid, attribute_id.value().value);
 
-    if (itr == contexts_.cend()) {
-      auto attribute_placeholder = fmt::format("{{c{}}}", attribute_id.value());
+    if (!context.has_value()) {
+      const auto attribute_placeholder =
+          xe::to_utf16(fmt::format("{{c{}}}", attribute_id.value().value));
 
       return attribute_placeholder;
     }
 
-    const auto attribute_string_id =
-        title_xlast_->GetContextStringId(attribute_id.value(), itr->second);
+    std::optional<uint32_t> attribute_string_id = std::nullopt;
 
-    if (!attribute_string_id.has_value()) {
-      return "";
+    if (attribute_id.value().value == XCONTEXT_GAME_MODE) {
+      std::optional<uint32_t> gamemode_context =
+          kernel_state()->xam_state()->user_tracker()->GetUserContext(
+              offline_xuid, XCONTEXT_GAME_MODE);
+
+      attribute_string_id =
+          title_xlast_->GetGameModeStringId(gamemode_context.value());
+    } else {
+      attribute_string_id =
+          title_xlast_->GetContextsQuery()->GetContextValueStringID(
+              attribute_id.value().value, context.value());
     }
 
-    const auto attribute_string = title_xlast_->GetLocalizedString(
-        attribute_string_id.value(), XLanguage::kEnglish);
+    if (!attribute_string_id.has_value()) {
+      return u"";
+    }
 
-    return xe::to_utf8(attribute_string);
+    XLanguage desired_language =
+        static_cast<XLanguage>(kernel_state()->xconfig()->ReadSetting<uint32_t>(
+            XCONFIG_USER_CATEGORY, XCONFIG_USER_LANGUAGE));
+
+    const auto attribute_string = title_xlast_->GetLocalizedString(
+        attribute_string_id.value(), desired_language);
+
+    return attribute_string;
   }
 
   if (attribute_type == AttributeStringFormatter::AttributeType::Property) {
-    return "";
+    const auto property =
+        kernel_state()->xam_state()->user_tracker()->GetProperty(
+            offline_xuid, attribute_id.value().value);
+
+    if (!property) {
+      const auto attribute_placeholder = xe::to_utf16(
+          fmt::format("{{p0x{:08X}}}", attribute_id.value().value));
+
+      return attribute_placeholder;
+    }
+
+    uint64_t value = 0;
+
+    switch (property->get_type()) {
+      case xam::X_USER_DATA_TYPE::INT32:
+        value = property->get_data()->data.u32;
+        break;
+      case xam::X_USER_DATA_TYPE::INT64:
+      case xam::X_USER_DATA_TYPE::DATETIME:
+        value = property->get_data()->data.s64;
+        break;
+      default:
+        XELOGI("Unsupported property type {}", property->GetPropertyId().type);
+        break;
+    }
+
+    return xe::to_utf16(fmt::format("{}", value));
   }
 
-  return "";
+  return u"";
 }
 
 std::queue<std::string> AttributeStringFormatter::GetPresenceFormatSpecifiers()
     const {
   std::queue<std::string> format_specifiers;
-  const size_t len = attribute_string_.size();
-  for (size_t i = 0; i < len; ++i) {
-    if (attribute_string_[i] != '{') {
-      continue;
+
+  std::wsmatch match;
+
+  std::wstring attribute_string =
+      std::wstring(attribute_string_.begin(), attribute_string_.end());
+
+  while (std::regex_search(attribute_string, match,
+                           FormatSpecifierReplaceFragmentRegex())) {
+    for (const auto& presence : match) {
+      const std::wstring u16presence = presence.str();
+
+      format_specifiers.emplace(
+          xe::to_utf8(std::u16string(u16presence.begin(), u16presence.end())));
     }
-    size_t digits_begin = 0;
-    if (i + 3 < len && attribute_string_[i + 1] == 'c') {
-      digits_begin = i + 2;
-    } else if (i + 5 < len && attribute_string_.compare(i + 1, 3, "p0x") == 0) {
-      digits_begin = i + 4;
-    } else {
-      continue;
-    }
-    size_t j = digits_begin;
-    while (j < len && attribute_string_[j] >= '0' &&
-           attribute_string_[j] <= '9') {
-      ++j;
-    }
-    if (j > digits_begin && j < len && attribute_string_[j] == '}') {
-      format_specifiers.emplace(attribute_string_.substr(i, j - i + 1));
-      i = j;
-    }
+
+    attribute_string = match.suffix().str();
   }
+
   return format_specifiers;
 }
+
 }  // namespace util
 }  // namespace kernel
 }  // namespace xe

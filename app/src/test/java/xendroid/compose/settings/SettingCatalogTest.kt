@@ -90,7 +90,7 @@ class SettingCatalogTest {
 
     @Test fun live_settings_are_the_ones_the_in_game_menu_changes() {
         val live = SettingCatalog.placedKeys.filter { SettingCatalog.meta(it).live }.toSet()
-        assertEquals(setOf("GPU|framerate_limit", "Display|postprocess_scaling_and_sharpening", "HID|show_touch_overlay", "APU|volume", "Vulkan|zerofg_mode"), live)
+        assertEquals(setOf("GPU|framerate_limit", "GPU|smart_30fps_lock", "Display|postprocess_scaling_and_sharpening", "HID|show_touch_overlay", "APU|volume", "Vulkan|zerofg_mode"), live)
     }
 
     @Test fun pins_toggle() {

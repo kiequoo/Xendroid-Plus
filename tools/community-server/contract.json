@@ -61,6 +61,7 @@
     "GPU|render_target_path",
     "GPU|resolve_copy_dest_number_packing",
     "GPU|resolve_resolution_scale_fill_half_pixel_offset",
+    "GPU|smart_30fps_lock",
     "GPU|snorm16_render_target_full_range",
     "GPU|spirv_forward_jump_segments",
     "GPU|spirv_nonfinite_safe_fmul",

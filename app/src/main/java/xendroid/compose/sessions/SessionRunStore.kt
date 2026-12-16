@@ -61,9 +61,10 @@ data class ProcessFate(val alive: Boolean, val crashed: Boolean = false, val rea
 
 data class TitleActivity(val titleId: String, val lastPlayedAt: Long, val playedMs: Long, val runs: Int)
 
-/** "<1 min", "42 min", "3 h 05 min" — play time as shown in the library. */
+/** "0 min", "<1 min", "42 min", "3 h 05 min" — play time as shown in the library. */
 fun formatPlayTime(ms: Long): String {
-    val minutes = (ms.coerceAtLeast(0) / 60_000)
+    if (ms <= 0L) return "0 min"
+    val minutes = ms / 60_000
     return when {
         minutes < 1 -> "<1 min"
         minutes < 60 -> "$minutes min"

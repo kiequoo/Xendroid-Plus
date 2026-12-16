@@ -241,6 +241,10 @@
     <string name="st_d_network_systemlink">Jogue System Link com os aparelhos no mesmo Wi-Fi. Ative em cada um e escolha o modo System Link do jogo. O Halo 3 também precisa do patch \"Allow public IP addresses.\" ativado.</string>
     <string name="st_t_network_systemlink_peers">Outros consoles (VPN)</string>
     <string name="st_d_network_systemlink_peers">Endereços IP de aparelhos em outra rede ou numa VPN (ZeroTier, Tailscale), separados por vírgulas.</string>
+    <string name="st_t_network_systemlink_relay">Servidor relay</string>
+    <string name="st_d_network_systemlink_relay">Servidor relay UDP por código de sala (host ou host:porta, padrão 30740) para System Link online sem VPN.</string>
+    <string name="st_t_network_systemlink_room">Código da sala</string>
+    <string name="st_d_network_systemlink_room">Código compartilhado (1 a 8 letras e números) para encontrar amigos no servidor relay.</string>
     <string name="st_t_content_license_mask">Máscara de licença</string>
     <string name="st_d_content_license_mask">Quais licenças de conteúdo os jogos veem como compradas: nenhuma, a primeira ou todas (libera a versão completa de jogos arcade).</string>
     <string name="st_t_console_video_standard">Padrão de vídeo</string>

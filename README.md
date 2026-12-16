@@ -10,7 +10,7 @@
 
 Xenia Nexus takes the emulation core of
 [Xendroid+](https://github.com/phforner0/Xendroid-Plus), an Xbox 360 emulator for
-Android, and runs it natively on Linux arm64, as a single AppImage with the
+Android (currently 0.5.6), and runs it natively on Linux arm64, as a single AppImage with the
 [xenia-edge](https://github.com/has207/xenia-edge) desktop interface. It is its own
 project, and keeps taking emulator updates from Xendroid+.
 
@@ -26,7 +26,7 @@ project, and keeps taking emulator updates from Xendroid+.
   folders.
 
 Android features such as touch controls, the in-game menu, save states, the
-performance HUD and frame generation are not part of this build.
+performance HUD, frame generation and Xbox Live netplay are not part of this build.
 
 For a controller-driven dashboard instead of the desktop interface, see
 [kiequoo/Xenia360](https://github.com/kiequoo/Xenia360), our fork of

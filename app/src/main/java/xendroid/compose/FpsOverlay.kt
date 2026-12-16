@@ -52,10 +52,13 @@ import kotlin.math.roundToInt
 import xendroid.compose.core.BatteryReadout
 import xendroid.compose.core.BatteryTimeEstimate
 import xendroid.compose.core.EmulatorSession
+import xendroid.compose.core.GpuLoad
+import xendroid.compose.core.GpuLoadReader
 import xendroid.compose.core.presentSubmissionRate
 import xendroid.compose.core.HudDetail
 import xendroid.compose.core.HudMetric
 import xendroid.compose.core.PerformancePanel
+import xendroid.compose.core.SocThermometer
 import xendroid.compose.core.HudEdge
 import xendroid.compose.core.HudLayout
 import xendroid.compose.core.HudLook
@@ -96,11 +99,6 @@ import xendroid.compose.ui.ingame.HudTone
 import xendroid.compose.ui.ingame.PanelSection
 import xendroid.compose.ui.ingame.performancePanelSections
 
-private data class GpuCounter(
-    val busy: Long,
-    val total: Long,
-)
-
 /**
  * Reads `/sys/class/kgsl/kgsl/page_alloc` and permanently caches unavailability for the session
  * after the first read/permission error (e.g. Android 15 SELinux `EACCES`), preventing repeated
@@ -139,62 +137,34 @@ internal object SessionKgslMemoryReader {
     fun readBytes(): Long? = delegate.readBytes()
 }
 
-private data class GpuSource(
-    val directPercentFile: File? = null,
-    val counterFile: File? = null,
-)
+internal fun parseDirectGpuPercent(raw: String?): Int? = GpuLoad.percent(raw)
 
-private fun findGpuSource(): GpuSource? {
-    return runCatching {
-        val directCandidates = listOf(
-            "/sys/class/kgsl/kgsl-3d0/gpu_busy_percentage",
-            "/sys/class/kgsl/kgsl-3d0/devfreq/gpu_load",
-            "/sys/kernel/gpu/gpu_busy",
-            "/sys/class/misc/mali0/device/utilization",
-            "/sys/devices/platform/soc/mali0/utilization",
-            "/sys/module/ged/parameters/gpu_loading",
-        )
-        for (path in directCandidates) {
-            val f = File(path)
-            if (f.isFile && f.canRead()) {
-                return GpuSource(directPercentFile = f)
-            }
+/**
+ * Counts host Vulkan present submissions over a 1 s window so a 4 Hz HUD tick does not amplify
+ * single-submission jitter by 4/s.
+ */
+internal class SubmissionRateSampler(
+    private var previousCount: Long,
+    private var previousNs: Long,
+    initialRate: Double? = null,
+) {
+    var currentRate: Double? = initialRate
+        private set
+
+    fun sample(nowNs: Long, readCount: () -> Long): Double? {
+        if (nowNs - previousNs >= WINDOW_NS) {
+            val count = readCount()
+            currentRate = presentSubmissionRate(previousCount, count, nowNs - previousNs)
+            previousCount = count
+            previousNs = nowNs
         }
+        return currentRate
+    }
 
-        val devfreq = File("/sys/class/devfreq")
-        devfreq.listFiles()?.forEach { node ->
-            val name = node.name.lowercase(Locale.US)
-            if (name.contains("gpu") || name.contains("kgsl") || name.contains("3d") ||
-                name.contains("mali") || name.contains("sgpu") || name.contains("xclipse")
-            ) {
-                for (leaf in listOf("load", "utilization", "cur_load")) {
-                    val load = File(node, leaf)
-                    if (load.isFile && load.canRead()) {
-                        return GpuSource(directPercentFile = load)
-                    }
-                }
-            }
-        }
-
-        val kgslBusy = File("/sys/class/kgsl/kgsl-3d0/gpubusy")
-        if (kgslBusy.isFile) {
-            return GpuSource(counterFile = kgslBusy)
-        }
-
-        null
-    }.getOrNull()
+    companion object {
+        const val WINDOW_NS = 1_000_000_000L
+    }
 }
-
-internal fun parseDirectGpuPercent(raw: String?): Int? {
-    if (raw.isNullOrBlank()) return null
-    val match = Regex("(\\d+(?:\\.\\d+)?)").find(raw.trim()) ?: return null
-    val value = match.groupValues[1].toFloatOrNull() ?: return null
-    if (!value.isFinite() || value < 0f) return null
-    return value.coerceIn(0f, 100f).roundToInt()
-}
-
-private fun readDirectGpuPercent(file: File): Int? =
-    runCatching { parseDirectGpuPercent(file.readText()) }.getOrNull()
 
 /** Reads the lowest connected physical Bluetooth/USB gamepad battery % on Android 12+ (API 31+). */
 internal fun readControllerBatteryPercent(): Int? {
@@ -216,17 +186,6 @@ internal fun readControllerBatteryPercent(): Int? {
             lowest = if (lowest == null) pct else minOf(lowest, pct)
         }
         lowest
-    }.getOrNull()
-}
-
-private fun readGpuCounter(file: File): GpuCounter? {
-    return runCatching {
-        val values = file.readText().trim().split(Regex("\\s+"))
-        if (values.size < 2) return null
-        val busy = values[0].toLongOrNull() ?: return null
-        val total = values[1].toLongOrNull() ?: return null
-        if (busy < 0L || total <= 0L) return null
-        GpuCounter(busy = busy, total = total)
     }.getOrNull()
 }
 
@@ -252,7 +211,12 @@ private class BatterySample(
     val currentRaw: Long,
     val chargeRaw: Long,
     val minutesToFull: Int?,
+    /** On a charger with the battery full (or held at its limit): no longer charging. */
+    val full: Boolean,
 )
+
+internal fun isBatteryNotChargingStatus(status: Int): Boolean =
+    status == BatteryManager.BATTERY_STATUS_FULL || status == BatteryManager.BATTERY_STATUS_NOT_CHARGING
 
 private fun readBatterySample(context: Context): BatterySample? {
     val intent = context.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED)) ?: return null
@@ -265,33 +229,9 @@ private fun readBatterySample(context: Context): BatterySample? {
         voltageRaw = intent.getIntExtra(BatteryManager.EXTRA_VOLTAGE, 0),
         currentRaw = manager?.getLongProperty(BatteryManager.BATTERY_PROPERTY_CURRENT_NOW) ?: Long.MIN_VALUE,
         chargeRaw = manager?.getLongProperty(BatteryManager.BATTERY_PROPERTY_CHARGE_COUNTER) ?: Long.MIN_VALUE,
-        minutesToFull = manager?.computeChargeTimeRemaining()?.takeIf { it >= 0 }?.let { (it / 60_000).toInt() },
+        minutesToFull = BatteryReadout.minutesToFull(manager?.computeChargeTimeRemaining()),
+        full = isBatteryNotChargingStatus(intent.getIntExtra(BatteryManager.EXTRA_STATUS, BatteryManager.BATTERY_STATUS_UNKNOWN)),
     )
-}
-
-private fun readCpuSocTemperature(): Float? {
-    return runCatching {
-        val thermalDir = File("/sys/class/thermal")
-        thermalDir.listFiles()?.forEach { zone ->
-            if (zone.name.startsWith("thermal_zone")) {
-                val typeFile = File(zone, "type")
-                val tempFile = File(zone, "temp")
-                if (typeFile.isFile && tempFile.isFile) {
-                    val type = typeFile.readText().lowercase(Locale.US)
-                    if (type.contains("cpu") || type.contains("soc") || type.contains("tsens") || type.contains("mtk")) {
-                        val rawTemp = tempFile.readText().trim().toFloatOrNull()
-                        if (rawTemp != null && rawTemp > 0) {
-                            val temp = if (rawTemp > 1000f) rawTemp / 1000f else rawTemp
-                            if (temp in 10f..115f) {
-                                return temp
-                            }
-                        }
-                    }
-                }
-            }
-        }
-        null
-    }.getOrNull()
 }
 
 /** 15g: the HUD's place, size and look in its preferences ([HudPlacements]' keys). */
@@ -316,7 +256,15 @@ internal class HudPreferences(private val prefs: android.content.SharedPreferenc
 }
 
 /** The battery as the power row shows it ([BatteryReadout]). */
-internal data class PowerReading(val watts: Double?, val percent: Int?, val pluggedIn: Boolean, val minutesLeft: Int?, val minutesToFull: Int?)
+internal data class PowerReading(
+    val watts: Double?,
+    val percent: Int?,
+    val pluggedIn: Boolean,
+    val minutesLeft: Int?,
+    val minutesToFull: Int?,
+    /** Plugged in but not charging any more (full): "plugged in" instead of "charging". */
+    val full: Boolean = false,
+)
 
 /** One sample of what the HUD shows; null where the phone does not report it (the row is left out). */
 internal data class HudSample(
@@ -407,6 +355,8 @@ fun FpsOverlay(
 
     var sample by remember { mutableStateOf(HudSample()) }
     val batteryEstimate = remember { BatteryTimeEstimate() }
+    val thermometer = remember { SocThermometer() }
+    val gpuLoad = remember { GpuLoadReader() }
 
     LaunchedEffect(pollHz, compact, metrics) {
         val periodMs = 1000L / pollHz.coerceIn(1, 10)
@@ -414,15 +364,16 @@ fun FpsOverlay(
 
         var previousCpuMs = Process.getElapsedCpuTime()
         var previousWallNs = SystemClock.elapsedRealtimeNanos()
-        var previousPresentCount = session.hostPresentSubmissionCount()
-        var previousPresentNs = previousWallNs
-        var previousGpu: GpuCounter? = null
-        var gpuSource: GpuSource? = null
-        var gpuSourceProbed = false
+        val submissionSampler = SubmissionRateSampler(
+            previousCount = session.hostPresentSubmissionCount(),
+            previousNs = previousWallNs,
+            initialRate = sample.submissionsPerSecond,
+        )
         var tick = 0L
         var previousGenerated = -1L
         var previousGeneratedNs = 0L
         var currentSubmissions = sample.submissionsPerSecond
+        var currentSocCelsius = sample.socCelsius
         var currentPower = sample.power
         var currentGpuMemory = sample.gpuMemory
         var currentControllerBattery = sample.controllerBattery
@@ -461,25 +412,18 @@ fun FpsOverlay(
                 continue
             }
 
+            // Counted over a whole second, like the frame rate beside it: a quarter of a second
+            // holds 5 to 15 sends, and a rate from so few jumps by 4/s with every one more or less.
             if (HudMetric.HOST_SUBMISSIONS in metrics) {
-                val presentCount = session.hostPresentSubmissionCount()
-                val presentNs = SystemClock.elapsedRealtimeNanos()
-                currentSubmissions = presentSubmissionRate(
-                    previousPresentCount, presentCount, presentNs - previousPresentNs,
-                )
-                previousPresentCount = presentCount
-                previousPresentNs = presentNs
+                currentSubmissions = submissionSampler.sample(SystemClock.elapsedRealtimeNanos()) {
+                    session.hostPresentSubmissionCount()
+                }
             }
 
             var nextPower = currentPower
             var nextGpuMemory = currentGpuMemory
             var nextControllerBattery = currentControllerBattery
             val stats = withContext(Dispatchers.IO) {
-                if (HudMetric.GPU in metrics && !gpuSourceProbed) {
-                    gpuSource = findGpuSource()
-                    gpuSourceProbed = true
-                }
-
                 val newCpuMs = if (HudMetric.CPU in metrics) Process.getElapsedCpuTime() else previousCpuMs
                 val newWallNs = SystemClock.elapsedRealtimeNanos()
                 val cpuDeltaMs = newCpuMs - previousCpuMs
@@ -496,27 +440,15 @@ fun FpsOverlay(
                 previousCpuMs = newCpuMs
                 previousWallNs = newWallNs
 
-                var gpuUsage: Int? = null
-                val source = gpuSource
-
-                if (HudMetric.GPU in metrics && source?.directPercentFile != null) {
-                    gpuUsage = readDirectGpuPercent(source.directPercentFile)
-                } else if (HudMetric.GPU in metrics && source?.counterFile != null) {
-                    val currentGpu = readGpuCounter(source.counterFile)
-                    if (previousGpu != null && currentGpu != null) {
-                        val busyDelta = currentGpu.busy - previousGpu!!.busy
-                        val totalDelta = currentGpu.total - previousGpu!!.total
-                        if (busyDelta >= 0L && totalDelta > 0L) {
-                            gpuUsage = (busyDelta.toDouble() / totalDelta.toDouble() * 100.0)
-                                .coerceIn(0.0, 100.0)
-                                .roundToInt()
-                        }
-                    }
-                    previousGpu = currentGpu
-                }
+                val gpuUsage = if (HudMetric.GPU in metrics) gpuLoad.read() else null
 
                 val bTemp = if (HudMetric.BATTERY_TEMPERATURE in metrics) readBatteryTemperature(context) else 0f
-                val sTemp = if (HudMetric.SOC_TEMPERATURE in metrics) readCpuSocTemperature() else null
+                // The SoC's sensors once a second (a handful of small sysfs reads): heat moves slowly.
+                val sTemp = when {
+                    HudMetric.SOC_TEMPERATURE !in metrics -> null
+                    tick % pollHz.coerceIn(1, 10) == 0L -> thermometer.read()
+                    else -> currentSocCelsius
+                }
                 val ram = if (HudMetric.RAM in metrics) readRamUsage(context) else (0L to 0L)
                 // The fuel gauge once a second: four binder calls are not worth 4 Hz.
                 if (metrics.any { it in POWER_METRICS } && tick % pollHz.coerceIn(1, 10) == 0L) {
@@ -524,7 +456,7 @@ fun FpsOverlay(
                     nextPower = battery?.let {
                         val left = batteryEstimate.sample(SystemClock.elapsedRealtime(), it.percent, it.chargeRaw,
                             it.currentRaw, it.pluggedIn)
-                        PowerReading(BatteryReadout.watts(it.currentRaw, it.voltageRaw), it.percent, it.pluggedIn, left, it.minutesToFull)
+                        PowerReading(BatteryReadout.watts(it.currentRaw, it.voltageRaw), it.percent, it.pluggedIn, left, it.minutesToFull, it.full)
                     }
                 }
                 // 15g: KGSL's total once a second (cached unavailable on first SELinux/IO denial).
@@ -538,6 +470,7 @@ fun FpsOverlay(
                 Triple(cpuUsage, gpuUsage, ram) to (bTemp to sTemp)
             }
 
+            currentSocCelsius = stats.second.second
             currentPower = nextPower
             currentGpuMemory = nextGpuMemory
             currentControllerBattery = nextControllerBattery
@@ -620,6 +553,7 @@ fun FpsOverlay(
 private fun hudLines(sample: HudSample, metrics: Set<HudMetric>): List<HudLine> {
     val perSecond = stringResource(R.string.xd_hud_per_second)
     val charging = stringResource(R.string.xd_hud_charging)
+    val plugged = stringResource(R.string.xd_hud_plugged)
     val fullIn = stringResource(R.string.xd_hud_full_in)
     return buildList {
         add(HudLine("FPS", buildAnnotatedString {
@@ -669,7 +603,8 @@ private fun hudLines(sample: HudSample, metrics: Set<HudMetric>): List<HudLine> 
                 when { t >= 95f -> HudTone.BAD; t >= 80f -> HudTone.WARN; else -> HudTone.NORMAL }, HudMetric.SOC_TEMPERATURE))
         }
         sample.power?.let { p ->
-            if (HudMetric.POWER in metrics) (if (p.pluggedIn) charging else p.watts?.let { fmt("%.1f W", it) })?.let {
+            // On a charger the battery's current is the charge going in, not what the game draws: no watts.
+            if (HudMetric.POWER in metrics) (if (p.pluggedIn) (if (p.full) plugged else charging) else p.watts?.let { fmt("%.1f W", it) })?.let {
                 add(HudLine(stringResource(R.string.xd_hud_power), AnnotatedString(it), metric = HudMetric.POWER))
             }
             if (HudMetric.BATTERY_LEVEL in metrics) p.percent?.let { level ->
@@ -677,7 +612,7 @@ private fun hudLines(sample: HudSample, metrics: Set<HudMetric>): List<HudLine> 
                     p.pluggedIn -> HudTone.NORMAL; level <= 15 -> HudTone.BAD; level <= 25 -> HudTone.WARN; else -> HudTone.NORMAL
                 }, HudMetric.BATTERY_LEVEL))
             }
-            if (HudMetric.BATTERY_TIME in metrics) (if (p.pluggedIn) p.minutesToFull?.let { fullIn.format(BatteryReadout.duration(it)) }
+            if (HudMetric.BATTERY_TIME in metrics) (if (p.pluggedIn) p.minutesToFull?.takeIf { it > 0 }?.let { fullIn.format(BatteryReadout.duration(it)) }
                 else p.minutesLeft?.let { "~" + BatteryReadout.duration(it) })?.let {
                 add(HudLine(stringResource(R.string.xd_hud_battery_time), AnnotatedString(it), metric = HudMetric.BATTERY_TIME))
             }

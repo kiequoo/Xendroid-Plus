@@ -156,7 +156,7 @@
     <string name="lib_set_folder">Escolher pasta de jogos</string>
     <string name="lib_grant_access">Permitir acesso a todos os arquivos</string>
     <string name="lib_no_folder">Nenhuma pasta de jogos escolhida</string>
-    <string name="lib_needs_android11">Escolher uma pasta de jogos exige Android 11 ou mais novo.</string>
+    <string name="lib_needs_android11">Escolher uma pasta de jogos exige Android 10 ou mais novo.</string>
     <string name="lib_access_lost">Acesso à pasta perdido</string>
     <string name="lib_no_games">Nenhum jogo nesta pasta</string>
     <string name="lib_choose_another">Escolher outra</string>
@@ -311,10 +311,10 @@
     <string name="fr_check_arm64">ARM de 64 bits</string>
     <string name="fr_check_arm64_none">O núcleo do emulador é feito só para arm64-v8a.</string>
     <string name="fr_check_android">API %1$s</string>
-    <string name="fr_check_android_old">API %1$s: escolher uma pasta de jogos exige Android 11 ou mais novo; jogos abertos por um frontend continuam funcionando.</string>
+    <string name="fr_check_android_old">API %1$s: acesso a todos os arquivos e volumes removíveis exigem Android 11 ou mais novo; pastas de jogos usam permissão de armazenamento.</string>
     <string name="fr_check_folder">Pasta de jogos</string>
     <string name="fr_check_folder_set">Escolhida; a biblioteca procura nela.</string>
-    <string name="fr_check_folder_unsupported">Exige Android 11 ou mais novo (acesso a todos os arquivos).</string>
+    <string name="fr_check_folder_unsupported">Exige Android 10 ou mais novo (acesso ao armazenamento).</string>
     <string name="fr_check_folder_unset">Ainda não escolhida: escolha a pasta onde estão seus jogos.</string>
     <string name="browse_storage">Armazenamento</string>
     <string name="browse_up">Subir</string>

@@ -20,11 +20,14 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -80,6 +83,7 @@ import xendroid.compose.ui.design.XdSheet
 import xendroid.compose.ui.design.XdStepper
 import xendroid.compose.ui.design.XdSwitch
 import xendroid.compose.ui.design.XdText
+import xendroid.compose.ui.design.XdTextInput
 import xendroid.compose.ui.design.XdToastHost
 import xendroid.compose.ui.design.XdToastState
 
@@ -335,6 +339,14 @@ private fun GamepadEditorContent(controller: GamepadController, onDone: () -> Un
                     mutateControls { list -> list.map { if (it.id == chosen.id) it.withLayout(deadZone = ((now * 100).roundToInt() + d) / 100f) else it } }
                 },
                 onVisible = { mutateControls { list -> list.map { if (it.id == chosen.id) it.withLayout(vis = !it.visible) else it } } },
+                onMacroCombo = { codes ->
+                    val btn = chosen as? OnScreenControl.Button ?: return@ControlPanel
+                    commit(controller.withMacro(working, btn.id, landscape, codes, btn.customLabel, titleId = editScope))
+                },
+                onMacroLabel = { customLabel ->
+                    val btn = chosen as? OnScreenControl.Button ?: return@ControlPanel
+                    commit(controller.withMacro(working, btn.id, landscape, btn.comboCodes, customLabel, titleId = editScope))
+                },
                 onClose = { selected = null; if (controllerMode) runCatching { rootFocus.requestFocus() } },
                 // Between the triggers, where a layout has the least to cover.
                 modifier = Modifier.align(Alignment.TopCenter).padding(12.dp)
@@ -418,7 +430,8 @@ private fun GamepadEditorContent(controller: GamepadController, onDone: () -> Un
 @Composable
 private fun Bar(modifier: Modifier = Modifier) = Box(modifier.width(1.dp).height(22.dp).background(Color.White.copy(alpha = 0.12f)))
 
-/** The chosen control: its size, its dead zone (d-pad and sticks) and whether it is shown. */
+/** The chosen control: its size, its dead zone (d-pad and sticks), macro combo, and whether it is shown. */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ControlPanel(
     control: OnScreenControl,
@@ -427,13 +440,17 @@ private fun ControlPanel(
     onSize: (Int) -> Unit,
     onDeadZone: (Int) -> Unit,
     onVisible: () -> Unit,
+    onMacroCombo: (List<Int>) -> Unit,
+    onMacroLabel: (String?) -> Unit,
     onClose: () -> Unit,
     modifier: Modifier,
 ) {
     val c = Xd.colors
     val shape = RoundedCornerShape(14.dp)
+    val macroButton = (control as? OnScreenControl.Button)?.takeIf { it.id.isMacro }
     Column(
-        modifier.width(250.dp).clip(shape).background(c.solid(c.sheet).copy(alpha = 0.95f)).border(1.dp, Color.White.copy(alpha = 0.08f), shape)
+        modifier.width(if (macroButton != null) 340.dp else 250.dp).clip(shape)
+            .background(c.solid(c.sheet).copy(alpha = 0.95f)).border(1.dp, Color.White.copy(alpha = 0.08f), shape)
             .padding(start = 14.dp, end = 8.dp, top = 6.dp, bottom = 12.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
@@ -441,27 +458,83 @@ private fun ControlPanel(
             Text(controlName(control.id), style = XdText.label, color = c.fg, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
             XdIconButton(XdIcons.x, stringResource(R.string.xd_close), onClose, size = 34.dp)
         }
-        val size = (control.scale * 100).roundToInt()
-        PanelRow(stringResource(R.string.ge_size)) {
-            XdStepper("$size%", { onSize(-10) }, { onSize(10) }, canPrevious = size > 50, canNext = size < 300,
-                minLabelWidth = 52.dp, modifier = Modifier.focusRequester(firstFocus))
-        }
-        val range = when (control) {
-            is OnScreenControl.Dpad -> OnScreenControl.Dpad.DEAD_ZONES
-            is OnScreenControl.AnalogStick -> OnScreenControl.AnalogStick.DEAD_ZONES
-            else -> null
-        }
-        val dz = control.deadZoneOrNull
-        if (range != null && dz != null) {
-            val now = (dz * 100).roundToInt()
-            PanelRow(stringResource(R.string.ge_dead_zone)) {
-                XdStepper("$now%", { onDeadZone(-5) }, { onDeadZone(5) },
-                    canPrevious = now > (range.start * 100).roundToInt(), canNext = now < (range.endInclusive * 100).roundToInt(), minLabelWidth = 52.dp)
+        Column(
+            modifier = if (macroButton != null) Modifier.heightIn(max = 216.dp).verticalScroll(rememberScrollState()) else Modifier,
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            val size = (control.scale * 100).roundToInt()
+            PanelRow(stringResource(R.string.ge_size)) {
+                XdStepper("$size%", { onSize(-10) }, { onSize(10) }, canPrevious = size > 50, canNext = size < 300,
+                    minLabelWidth = 52.dp, modifier = Modifier.focusRequester(firstFocus))
             }
+            val range = when (control) {
+                is OnScreenControl.Dpad -> OnScreenControl.Dpad.DEAD_ZONES
+                is OnScreenControl.AnalogStick -> OnScreenControl.AnalogStick.DEAD_ZONES
+                else -> null
+            }
+            val dz = control.deadZoneOrNull
+            if (range != null && dz != null) {
+                val now = (dz * 100).roundToInt()
+                PanelRow(stringResource(R.string.ge_dead_zone)) {
+                    XdStepper("$now%", { onDeadZone(-5) }, { onDeadZone(5) },
+                        canPrevious = now > (range.start * 100).roundToInt(), canNext = now < (range.endInclusive * 100).roundToInt(), minLabelWidth = 52.dp)
+                }
+            }
+            PanelRow(stringResource(R.string.xd_te_visible)) { XdSwitch(control.visible, { onVisible() }) }
+            if (macroButton != null) {
+                var draftLabel by remember(macroButton.id) { mutableStateOf(macroButton.customLabel.orEmpty()) }
+                LaunchedEffect(macroButton.customLabel) {
+                    if (MacroButtons.sanitizeCustomLabel(draftLabel) != macroButton.customLabel) {
+                        draftLabel = macroButton.customLabel.orEmpty()
+                    }
+                }
+                Text(stringResource(R.string.xd_te_macro_presets), style = XdText.small, color = c.fg2)
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth().padding(end = 6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    for (preset in MacroButtons.QUICK_PRESETS) {
+                        XdChip(
+                            text = preset.label,
+                            selected = macroButton.comboCodes == preset.codes,
+                            onClick = { onMacroCombo(preset.codes) },
+                        )
+                    }
+                }
+                Text(stringResource(R.string.xd_te_macro_buttons, MacroButtons.MAX_COMBO), style = XdText.small, color = c.fg2)
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth().padding(end = 6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    for (code in MacroButtons.SELECTABLE_CODES) {
+                        XdChip(
+                            text = MacroButtons.labelOf(code),
+                            selected = code in macroButton.comboCodes,
+                            onClick = { onMacroCombo(MacroButtons.toggleCode(macroButton.comboCodes, code)) },
+                        )
+                    }
+                }
+                val autoHint = MacroButtons.formatLabel(macroButton.comboCodes)
+                    .ifEmpty { MacroButtons.defaultShortLabel(macroButton.id) }
+                PanelRow(stringResource(R.string.xd_te_macro_label)) {
+                    XdTextInput(
+                        value = draftLabel,
+                        onValueChange = { raw ->
+                            val capped = raw.filterNot(Char::isISOControl).take(MacroButtons.MAX_LABEL_LEN)
+                            draftLabel = capped
+                            onMacroLabel(MacroButtons.sanitizeCustomLabel(capped))
+                        },
+                        placeholder = stringResource(R.string.xd_te_macro_label_hint, autoHint),
+                        mono = false,
+                        width = 160.dp,
+                    )
+                }
+            }
+            if (group.isNotEmpty()) Text(stringResource(R.string.xd_te_group_note, group.joinToString(", ")), style = XdText.small, color = c.fg3,
+                modifier = Modifier.padding(end = 6.dp))
         }
-        PanelRow(stringResource(R.string.xd_te_visible)) { XdSwitch(control.visible, { onVisible() }) }
-        if (group.isNotEmpty()) Text(stringResource(R.string.xd_te_group_note, group.joinToString(", ")), style = XdText.small, color = c.fg3,
-            modifier = Modifier.padding(end = 6.dp))
     }
 }
 
@@ -483,6 +556,10 @@ internal fun controlName(id: ControlId): String = when (id) {
     ControlId.RIGHT_STICK -> stringResource(R.string.xd_te_ctl_rs)
     ControlId.LS_CLICK -> stringResource(R.string.xd_te_ctl_l3)
     ControlId.RS_CLICK -> stringResource(R.string.xd_te_ctl_r3)
+    ControlId.MACRO_1 -> stringResource(R.string.xd_te_ctl_macro_1)
+    ControlId.MACRO_2 -> stringResource(R.string.xd_te_ctl_macro_2)
+    ControlId.MACRO_3 -> stringResource(R.string.xd_te_ctl_macro_3)
+    ControlId.MACRO_4 -> stringResource(R.string.xd_te_ctl_macro_4)
     else -> id.name
 }
 

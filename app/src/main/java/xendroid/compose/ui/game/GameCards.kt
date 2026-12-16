@@ -1,5 +1,8 @@
 package xendroid.compose.ui.game
 
+import android.provider.OpenableColumns
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -17,16 +20,20 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.Role
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -41,6 +48,9 @@ import xendroid.compose.data.Game
 import xendroid.compose.data.GameCollections
 import xendroid.compose.data.GameFormat
 import xendroid.compose.patches.GamePatchesViewModel
+import xendroid.compose.patches.PluginListState
+import xendroid.compose.patches.PluginManager
+import xendroid.compose.settings.ConfigStore
 import xendroid.compose.sessions.RunPerformance
 import xendroid.compose.sessions.RunState
 import xendroid.compose.sessions.SessionRun
@@ -81,6 +91,7 @@ import xendroid.compose.ui.library.formatSize
 import xendroid.compose.ui.library.playTime
 import xendroid.compose.ui.library.playedAgo
 import xendroid.compose.ui.library.tone
+import xendroid.compose.ui.design.xdRound
 
 /**
  * The cards of the game sheet: the hero (controller "Play"), the overview, performance with the
@@ -101,9 +112,12 @@ class GameCards(
     private val onSection: (String) -> Unit,
     private val quick: @Composable () -> Unit,
     private val changedCount: Int,
+    private val globalAllowPlugins: Boolean? = null,
+    private val onAllowPluginsChanged: ((Boolean) -> Unit)? = null,
 ) {
     private val run: SessionRun? get() = info?.lastRun
     private val perf: RunPerformance? get() = run?.performance?.takeIf { it.sampledSeconds > 0 }
+    private val liveLobbyCount: Int get() = data.liveCount(game)
 
     /** Controller "Play": the big cover, name, rating, play time, last session and Play. */
     @OptIn(ExperimentalLayoutApi::class)
@@ -114,7 +128,7 @@ class GameCards(
         Row(horizontalArrangement = Arrangement.spacedBy(22.dp), verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier.padding(top = 4.dp)) {
             Box(Modifier.width(150.dp)) {
-                GameCover(art.model, game.name, art.smart, favorite = data.favorite(game), discLabel = discBadge(game), radius = 12.dp)
+                GameCover(art.model, game.name, art.smart, favorite = data.favorite(game), discLabel = discBadge(game), liveCount = liveLobbyCount, radius = 12.dp)
             }
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(9.dp)) {
                 XdEyebrow(listOfNotNull(formatLabel(game.format), game.titleId).joinToString(" · "))
@@ -124,6 +138,15 @@ class GameCards(
                     Text(if (played != null) listOfNotNull(playTime(played), playedAgo(played)).joinToString(" · ")
                         else stringResource(R.string.xd_lib_never_played), style = XdText.bodySm, color = c.fg2,
                         modifier = Modifier.align(Alignment.CenterVertically))
+                }
+                if (liveLobbyCount > 0 && links.onOpenLobbies != null) {
+                    XdButton(
+                        text = stringResource(R.string.mp_lobbies_cta_count, liveLobbyCount),
+                        onClick = links.onOpenLobbies,
+                        icon = XdIcons.wifi,
+                        kind = XdButtonKind.SECONDARY,
+                        size = XdButtonSize.SM,
+                    )
                 }
                 perf?.let { p ->
                     val median = p.fpsPercentile(0.5)
@@ -158,6 +181,29 @@ class GameCards(
         BoxWithConstraints(Modifier.fillMaxWidth()) {
             val wide = maxWidth > 620.dp
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                if (liveLobbyCount > 0 && links.onOpenLobbies != null) {
+                    XdCard(title = stringResource(R.string.mp_tab_lobbies), icon = XdIcons.wifi) {
+                        Row(
+                            Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            Text(
+                                stringResource(R.string.mp_lobbies_cta_count, liveLobbyCount),
+                                style = XdText.bodySm,
+                                color = Xd.colors.fg,
+                                modifier = Modifier.weight(1f),
+                            )
+                            XdButton(
+                                text = stringResource(R.string.mp_tab_lobbies),
+                                onClick = links.onOpenLobbies,
+                                icon = XdIcons.wifi,
+                                kind = XdButtonKind.PRIMARY,
+                                size = XdButtonSize.SM,
+                            )
+                        }
+                    }
+                }
                 LastSessionCard(full = false)
                 XdTwoColumns(wide,
                     left = {
@@ -227,6 +273,9 @@ class GameCards(
     fun Content() {
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             PatchesCard(limit = null)
+            (info?.titleId ?: game.titleId)?.takeIf { it.matches(Regex("(?i)[0-9a-f]{8}")) }?.let { tid ->
+                PluginsCard(titleId = tid, gameName = game.name)
+            }
             BoxWithConstraints(Modifier.fillMaxWidth()) {
                 XdTwoColumns(maxWidth > 620.dp,
                     left = {
@@ -329,7 +378,7 @@ class GameCards(
     @Composable
     private fun RunPicker(r: SessionRun, count: Int, onClick: () -> Unit) {
         val c = Xd.colors
-        val shape = RoundedCornerShape(12.dp)
+        val shape = xdRound(12.dp)
         Row(
             Modifier.fillMaxWidth().focusRing(shape).clip(shape).background(c.s1).clickable(role = Role.Button, onClick = onClick)
                 .padding(horizontal = 14.dp, vertical = 10.dp),
@@ -577,6 +626,165 @@ class GameCards(
             if (limit != null && entries.size > limit) XdLink(stringResource(R.string.xd_game_patches_all, entries.size), { onSection(GameSections.CONTENT) })
             if (limit == null && patches != null) XdButton(stringResource(R.string.xd_game_patches_manage), links.onPatches, size = XdButtonSize.SM,
                 kind = XdButtonKind.GHOST, icon = XdIcons.patch)
+        }
+    }
+
+    @Composable
+    private fun PluginsCard(titleId: String, gameName: String) {
+        val c = Xd.colors
+        val context = LocalContext.current
+        val scope = rememberCoroutineScope()
+        val configStore = remember(context) { ConfigStore(context.applicationContext) }
+
+        var allowPlugins by remember { mutableStateOf(false) }
+        var pluginState by remember(titleId) { mutableStateOf<PluginListState?>(null) }
+        var importError by remember(titleId) { mutableStateOf<String?>(null) }
+
+        LaunchedEffect(titleId, globalAllowPlugins) {
+            allowPlugins = globalAllowPlugins ?: withContext(Dispatchers.IO) {
+                runCatching {
+                    val handle = configStore.openLiveSnapshot()
+                    try {
+                        handle.getBool("General", "allow_plugins", false)
+                    } finally {
+                        handle.closeDiscard()
+                    }
+                }.getOrDefault(false)
+            }
+            pluginState = withContext(Dispatchers.IO) {
+                runCatching { PluginManager.load(titleId = titleId) }.getOrNull()
+            }
+        }
+
+        val importLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+            if (uri == null) return@rememberLauncherForActivityResult
+            importError = null
+            scope.launch {
+                val result = withContext(Dispatchers.IO) {
+                    runCatching {
+                        val displayName = context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
+                            val col = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                            if (col >= 0 && cursor.moveToFirst()) cursor.getString(col) else null
+                        } ?: uri.lastPathSegment?.substringAfterLast('/') ?: "plugin.xex"
+
+                        context.contentResolver.openInputStream(uri)?.use { stream ->
+                            when {
+                                displayName.endsWith(".zip", ignoreCase = true) ->
+                                    PluginManager.importZip(titleId = titleId, gameName = gameName, inputStream = stream)
+                                displayName.endsWith(".xex", ignoreCase = true) ->
+                                    PluginManager.importXex(titleId = titleId, gameName = gameName, fileName = displayName, inputStream = stream)
+                                else -> throw IllegalArgumentException(context.getString(R.string.xd_plugins_import_unsupported))
+                            }
+                        } ?: throw IllegalStateException("Cannot open selected file")
+                    }
+                }
+                result.onSuccess { pluginState = it }
+                    .onFailure { importError = context.getString(R.string.xd_plugins_import_failed, it.message ?: "error") }
+            }
+        }
+
+        val entries = pluginState?.entries.orEmpty()
+        val enabledCount = entries.count { it.isEnabled }
+        XdCard(
+            title = stringResource(R.string.xd_plugins_title),
+            icon = XdIcons.sliders,
+            trailing = if (entries.isNotEmpty()) stringResource(R.string.xd_plugins_count, enabledCount, entries.size) else null,
+        ) {
+            Row(
+                Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text(stringResource(R.string.xd_plugins_master_title), style = XdText.labelSm, color = c.fg)
+                    Text(stringResource(R.string.xd_plugins_master_sub), style = XdText.tiny, color = c.fg3)
+                }
+                XdSwitch(
+                    checked = allowPlugins,
+                    onCheckedChange = { enabled ->
+                        allowPlugins = enabled
+                        val external = onAllowPluginsChanged
+                        if (external != null) {
+                            external(enabled)
+                        } else {
+                            scope.launch(Dispatchers.IO) {
+                                runCatching { configStore.editLiveConfig { it.putBool("General", "allow_plugins", enabled) } }
+                            }
+                        }
+                    },
+                    contentDescription = stringResource(R.string.xd_plugins_master_title),
+                )
+            }
+            HorizontalDivider(thickness = 1.dp, color = c.line)
+
+            if (entries.isEmpty()) {
+                Text(stringResource(R.string.xd_plugins_none), style = XdText.note, color = c.fg3)
+            } else {
+                Column {
+                    for (entry in entries) {
+                        Row(
+                            Modifier.fillMaxWidth().padding(vertical = 5.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Column(Modifier.weight(1f)) {
+                                Text(entry.name, style = XdText.labelSm, color = c.fg, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(entry.file, style = XdText.tiny, color = c.fg3, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                if (!entry.fileExists) {
+                                    Text(
+                                        stringResource(R.string.xd_plugins_missing_file, entry.file),
+                                        style = XdText.tiny,
+                                        color = c.warn,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                            }
+                            XdSwitch(
+                                checked = entry.isEnabled,
+                                onCheckedChange = { enabled ->
+                                    scope.launch {
+                                        val updated = withContext(Dispatchers.IO) {
+                                            runCatching { PluginManager.toggle(titleId = titleId, entry = entry, enabled = enabled) }.getOrNull()
+                                        }
+                                        if (updated != null) pluginState = updated
+                                    }
+                                },
+                                contentDescription = entry.name,
+                            )
+                            IconButton(
+                                onClick = {
+                                    scope.launch {
+                                        val updated = withContext(Dispatchers.IO) {
+                                            runCatching { PluginManager.delete(titleId = titleId, entry = entry) }.getOrNull()
+                                        }
+                                        if (updated != null) pluginState = updated
+                                    }
+                                },
+                                modifier = Modifier.size(32.dp),
+                            ) {
+                                Icon(
+                                    XdIcons.trash,
+                                    contentDescription = stringResource(R.string.xd_plugins_delete),
+                                    tint = c.fg3,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                            }
+                        }
+                        HorizontalDivider(thickness = 1.dp, color = c.line)
+                    }
+                }
+            }
+
+            importError?.let { XdNote(it, tone = NoteTone.ERROR) }
+
+            XdButton(
+                stringResource(R.string.xd_plugins_import),
+                { importLauncher.launch(arrayOf("application/zip", "application/x-zip-compressed", "application/octet-stream", "*/*")) },
+                size = XdButtonSize.SM,
+                kind = XdButtonKind.GHOST,
+                icon = XdIcons.upload,
+            )
         }
     }
 

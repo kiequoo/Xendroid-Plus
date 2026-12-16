@@ -24,13 +24,17 @@ LICENSES = {
     "assets/engine-licenses/fidelityfx-notice.txt",
     "assets/engine-licenses/lsfg-GPL-3.0.txt",
     "assets/engine-licenses/mbedtls-license.txt",
+    "assets/engine-licenses/libjuice-MPL-2.0.txt",
+    "assets/engine-licenses/miniupnpc-BSD-3-Clause.txt",
     "assets/engine-licenses/sgsr-BSD-3-Clause.txt",
     "assets/engine-licenses/winfg-MIT.txt",
     "assets/engine-licenses/winfg-third-party.txt",
     "assets/engine-licenses/xendroid-AGPL-3.0.txt",
     "assets/engine-licenses/xendroid-notices.txt",
+    "assets/engine-licenses/zerofg-Apache-2.0.txt",
     "assets/font-licenses/Barlow-OFL.txt",
     "assets/font-licenses/JetBrainsMono-OFL.txt",
+    "assets/font-licenses/OpenSans-OFL.txt",
 }
 FORBIDDEN_SUFFIXES = (".dll", ".cache", ".iso", ".xex", ".zar", ".xcp", ".gpd")
 FORBIDDEN_FRAGMENTS = ("lossless",)

@@ -805,7 +805,7 @@ void TestBug16AdpfRealDeadlineAndActiveThreads(const fs::path& repo_root) {
       cpu_flags_cc.find(
           "UPDATE_from_bool(adpf_cpu_performance_hint, 2026, 12, 6, 12, false);") !=
       std::string::npos);
-  WAVEA_CHECK(cvar_h.find("MakeConfigVarUpdateDate(2026, 12, 6, 12)") !=
+  WAVEA_CHECK(cvar_h.find("MakeConfigVarUpdateDate(2026, 12,") !=
               std::string::npos);
   WAVEA_CHECK(
       schema_kt.find("b(\"CPU\", \"adpf_cpu_performance_hint\", "

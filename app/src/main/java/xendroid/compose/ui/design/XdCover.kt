@@ -5,8 +5,10 @@ import android.graphics.drawable.BitmapDrawable
 import android.util.LruCache
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -37,6 +39,9 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -50,6 +55,7 @@ import coil.request.ImageRequest
 import coil.request.SuccessResult
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import xendroid.compose.R
 
 /**
  * A game's box art at 3:4. With a cover the player picked, the art fills it. With only the game's
@@ -64,10 +70,11 @@ fun GameCover(
     modifier: Modifier = Modifier,
     favorite: Boolean = false,
     discLabel: String? = null,
+    liveCount: Int = 0,
     radius: Dp? = null,
 ) {
     val c = Xd.colors
-    val shape = RoundedCornerShape(radius ?: c.coverRadius)
+    val shape = xdRound(radius ?: c.coverRadius)
     BoxWithConstraints(
         modifier.fillMaxWidth().aspectRatio(3f / 4f).clip(shape).background(c.solid(c.s2))
     ) {
@@ -94,7 +101,7 @@ fun GameCover(
             AsyncImage(
                 art, null,
                 Modifier.align(Alignment.TopCenter).offset(y = w / 0.75f * 0.38f - icon / 2).size(icon)
-                    .shadow(8.dp, RoundedCornerShape(icon * 0.14f)).clip(RoundedCornerShape(icon * 0.14f)),
+                    .shadow(8.dp, xdRound(icon * 0.14f)).clip(xdRound(icon * 0.14f)),
                 contentScale = ContentScale.Crop,
             )
             val size = with(LocalDensity.current) { (w * 0.11f).toSp() }
@@ -122,8 +129,32 @@ fun GameCover(
                 discLabel, style = XdText.tiny.copy(fontSize = size, fontWeight = FontWeight.Bold, letterSpacing = 0.02.em),
                 color = Color.White, maxLines = 1,
                 modifier = Modifier.align(Alignment.TopStart).padding(start = w * 0.06f, top = w * 0.06f)
-                    .clip(RoundedCornerShape(6.dp)).background(Color.Black.copy(alpha = 0.6f)).padding(horizontal = 6.dp, vertical = 4.dp),
+                    .clip(xdRound(6.dp)).background(Color.Black.copy(alpha = 0.6f)).padding(horizontal = 6.dp, vertical = 4.dp),
             )
+        }
+        if (liveCount > 0) {
+            val cd = stringResource(R.string.mp_live_badge_cd, liveCount)
+            val fontSize = with(LocalDensity.current) { maxOf(9.sp.toDp(), w * 0.078f).toSp() }
+            Row(
+                Modifier
+                    .align(Alignment.BottomEnd)
+                    .padding(end = w * 0.06f, bottom = w * 0.06f)
+                    .clip(RoundedCornerShape(999.dp))
+                    .background(Color.Black.copy(alpha = 0.72f))
+                    .border(1.dp, Color(0xFF3DD65A).copy(alpha = 0.65f), RoundedCornerShape(999.dp))
+                    .padding(horizontal = 6.dp, vertical = 3.dp)
+                    .semantics { contentDescription = cd },
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                Box(Modifier.size(6.dp).clip(CircleShape).background(Color(0xFF3DD65A)))
+                Text(
+                    liveCount.toString(),
+                    style = XdText.tiny.copy(fontSize = fontSize, fontWeight = FontWeight.Bold),
+                    color = Color.White,
+                    maxLines = 1,
+                )
+            }
         }
         Box(Modifier.fillMaxSize().border(1.dp, Color.White.copy(alpha = 0.08f), shape))
     }

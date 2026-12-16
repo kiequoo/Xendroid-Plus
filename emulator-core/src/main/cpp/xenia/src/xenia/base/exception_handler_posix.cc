@@ -49,7 +49,36 @@ static std::atomic<ExceptionHandler::FastAccessViolationHandler> fast_av_fn_{
 
 static void ExceptionHandlerCallback(int signal_number, siginfo_t* signal_info,
                                      void* signal_context) {
-  if (signal_number == SIGSEGV &&
+  struct RecursionDepthGuard {
+    int& depth;
+    explicit RecursionDepthGuard(int& d) : depth(d) { ++depth; }
+    ~RecursionDepthGuard() { --depth; }
+  };
+  static thread_local int g_exception_depth = 0;
+  RecursionDepthGuard depth_guard(g_exception_depth);
+  if (g_exception_depth > 2) {
+    if (ExceptionHandler::UnhandledFaultHook hook =
+            unhandled_fault_hook_.load(std::memory_order_acquire)) {
+      uintptr_t pc = 0;
+      if (signal_context) {
+#if XE_ARCH_AMD64 && !XE_PLATFORM_MAC
+        pc = uintptr_t(reinterpret_cast<const ucontext_t*>(signal_context)
+                           ->uc_mcontext.gregs[REG_RIP]);
+#elif XE_ARCH_ARM64 && !XE_PLATFORM_MAC
+        pc = uintptr_t(
+            reinterpret_cast<const ucontext_t*>(signal_context)->uc_mcontext.pc);
+#endif
+      }
+      hook(signal_number, signal_info ? signal_info->si_code : 0,
+           reinterpret_cast<uintptr_t>(signal_info ? signal_info->si_addr
+                                                   : nullptr),
+           pc);
+    }
+    signal(signal_number, SIG_DFL);
+    return;
+  }
+
+  if (signal_number == SIGSEGV && signal_info &&
       xe::threading::Fiber::IsStackOverflowFault(signal_info->si_addr)) {
     // Crash-safe diagnostic, the process is going down on the default action.
     char buf[96];
@@ -57,10 +86,10 @@ static void ExceptionHandlerCallback(int signal_number, siginfo_t* signal_info,
         std::snprintf(buf, sizeof(buf), "Fiber stack overflow: fault at %p\n",
                       signal_info->si_addr);
     if (n > 0) {
-      (void)::write(STDERR_FILENO, buf, static_cast<size_t>(n));
+      const size_t to_write =
+          (n < int(sizeof(buf) - 1)) ? size_t(n) : sizeof(buf) - 1;
+      (void)::write(STDERR_FILENO, buf, to_write);
     }
-    XELOGE("Fiber stack overflow: fault at {:X}",
-           reinterpret_cast<uintptr_t>(signal_info->si_addr));
   }
 
 #if XE_ARCH_ARM64 && !XE_PLATFORM_MAC
@@ -282,22 +311,32 @@ static void ExceptionHandlerCallback(int signal_number, siginfo_t* signal_info,
         }
       }
 #else
+      const uint64_t esr_ec =
+          mcontext_esr ? ((mcontext_esr->esr >> 26) & 0b111110) : 0;
+      const uintptr_t raw_pc = static_cast<uintptr_t>(mcontext.pc);
+      const uintptr_t untagged_pc = raw_pc & ((uintptr_t{1} << 48) - 1);
+      const uintptr_t fault_addr = reinterpret_cast<uintptr_t>(
+          signal_info ? signal_info->si_addr : nullptr);
+      const uintptr_t untagged_fault_addr =
+          fault_addr & ((uintptr_t{1} << 48) - 1);
       // For a Data Abort (EC - ESR_EL1 bits 31:26 - 0b100100 from a lower
       // Exception Level, 0b100101 without a change in the Exception Level),
       // bit 6 is 0 for reading from a memory location, 1 for writing to a
       // memory location. Bit 8 marks cache maintenance, which sets bit 6 but
       // needs only read access. DC ZVA leaves bit 8 clear.
-      if (mcontext_esr && ((mcontext_esr->esr >> 26) & 0b111110) == 0b100100) {
+      if (mcontext_esr && esr_ec == 0b100100) {
         constexpr uint64_t kEsrWnR = UINT64_C(1) << 6;
         constexpr uint64_t kEsrCm = UINT64_C(1) << 8;
         access_violation_operation =
             (mcontext_esr->esr & (kEsrWnR | kEsrCm)) == kEsrWnR
                 ? Exception::AccessViolationOperation::kWrite
                 : Exception::AccessViolationOperation::kRead;
-      } else if (mcontext.pc ==
-                 reinterpret_cast<uint64_t>(signal_info->si_addr)) {
-        // A jump to an unmapped address faults on the fetch, with no
-        // instruction to read.
+      } else if ((mcontext_esr && esr_ec == 0b100000) ||
+                 untagged_pc == untagged_fault_addr || untagged_pc < 0x10000 ||
+                 (raw_pc >> 48) != 0 || (untagged_pc & 3) != 0) {
+        // Instruction Abort (EC=0b100000/0b100001), PC==fault_addr (with
+        // TBI/PAC masked), low/null PC, non-canonical upper bits, or
+        // unaligned PC: never dereference *mcontext.pc from the signal handler.
         access_violation_operation =
             Exception::AccessViolationOperation::kUnknown;
       } else {
@@ -311,16 +350,12 @@ static void ExceptionHandlerCallback(int signal_number, siginfo_t* signal_info,
         // the currently executing instruction.
         bool instruction_is_store;
         if (IsArm64LoadPrefetchStore(
-                *reinterpret_cast<const uint32_t*>(mcontext.pc),
+                *reinterpret_cast<const uint32_t*>(untagged_pc),
                 instruction_is_store)) {
           access_violation_operation =
               instruction_is_store ? Exception::AccessViolationOperation::kWrite
                                    : Exception::AccessViolationOperation::kRead;
         } else {
-          assert_always(
-              "No ESR in the exception thread context, or it's not a Data "
-              "Abort, and the faulting instruction is not a known load, "
-              "prefetch or store instruction");
           access_violation_operation =
               Exception::AccessViolationOperation::kUnknown;
         }
@@ -331,7 +366,9 @@ static void ExceptionHandlerCallback(int signal_number, siginfo_t* signal_info,
           Exception::AccessViolationOperation::kUnknown;
 #endif  // XE_ARCH
       ex.InitializeAccessViolation(
-          &thread_context, reinterpret_cast<uint64_t>(signal_info->si_addr),
+          &thread_context,
+          reinterpret_cast<uint64_t>(signal_info ? signal_info->si_addr
+                                                 : nullptr),
           access_violation_operation);
     } break;
     default:

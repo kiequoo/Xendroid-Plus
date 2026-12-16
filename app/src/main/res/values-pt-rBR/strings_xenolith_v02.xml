@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="set_smart_30fps_lock">Trava inteligente de 30 FPS (sem slowdown)</string>
+    <string name="set_smart_30fps_lock_desc">Trava a apresentação em 30 FPS pulando quadros extras na tela enquanto mantém relógio, física e áudio XMA do jogo em velocidade real. Ideal para jogos de 60 FPS ou instáveis em portáteis e aparelhos fracos</string>
+    <string name="menu_t_smart_30fps">30 FPS estável (sem slowdown)</string>
+    <string name="menu_t_smart_30fps_note">Pula apresentações extras mantendo relógio e áudio na velocidade real</string>
+    <string name="cache_budget_title">Limite automático do cache</string>
+    <string name="cache_budget_note">Limita shaders e caches temporários dos jogos removendo os menos usados recentemente (LRU). Saves nunca são tocados.</string>
+    <string name="cache_budget_usage">Tamanho atual do cache: %1$s</string>
+    <string name="cache_budget_measuring">Calculando tamanho do cache…</string>
+    <string name="cache_budget_2gb">2 GB</string>
+    <string name="cache_budget_4gb">4 GB</string>
+    <string name="cache_budget_8gb">8 GB</string>
+    <string name="cache_budget_unlimited">Sem limite</string>
+    <string name="cache_budget_trim_now">Limpar agora</string>
+    <string name="cache_budget_trimmed">Liberados %1$s de caches antigos</string>
+    <string name="cache_budget_within_limit">O cache já está dentro do limite selecionado</string>
+    <string name="cache_budget_busy">Feche o jogo em execução antes de limpar o cache</string>
+</resources>

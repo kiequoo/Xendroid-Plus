@@ -146,4 +146,8 @@ public class Emulator {
     public native void set_framerate_limit(int value);
 
     public native int get_framerate_limit();
+
+    public native void set_smart_30fps_lock(boolean enabled);
+
+    public native boolean get_smart_30fps_lock();
 }

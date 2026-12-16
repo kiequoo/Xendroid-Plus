@@ -22,9 +22,11 @@ DECLARE_bool(wait_reg_mem_backoff);
 DECLARE_int32(wait_reg_mem_backoff_max_us);
 
 DECLARE_uint32(framerate_limit);
+DECLARE_bool(smart_30fps_lock);
 
 void SetGuestDisplayRefreshCap(bool value);
 void SetFramerateLimit(uint32_t value);
+void SetSmart30FpsLock(bool value);
 
 DECLARE_bool(gpu_allow_invalid_fetch_constants);
 

@@ -74,6 +74,7 @@ import xendroid.compose.ui.design.XdSwitch
 import xendroid.compose.ui.design.XdText
 import xendroid.compose.ui.design.focusRing
 import xendroid.compose.ui.profile.ProfileAvatar
+import xendroid.compose.ui.design.xdRound
 
 object SavesSections {
     const val HERE = "here"
@@ -192,7 +193,7 @@ fun SaveManagerScreen(vm: SaveManagerViewModel, gameName: String, onBack: () -> 
     XdSectionedScreen(
         title = stringResource(R.string.sv_title, title), sections = sections, selected = section, onSelect = { section = it },
         onBack = if (busy) null else onBack, subtitle = "${vm.titleId} · $count", art = art, headIcon = XdIcons.save,
-        lead = art?.let { a -> { AsyncImage(a, null, Modifier.width(40.dp).aspectRatio(0.75f).clip(RoundedCornerShape(7.dp)), contentScale = ContentScale.Crop) } },
+        lead = art?.let { a -> { AsyncImage(a, null, Modifier.width(40.dp).aspectRatio(0.75f).clip(xdRound(7.dp)), contentScale = ContentScale.Crop) } },
     )
 
     when (val op = operation) {
@@ -262,7 +263,7 @@ private fun SaveOwnerRow(
         }
         if (open) Column(Modifier.fillMaxWidth().padding(start = 48.dp, bottom = 8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             entries.forEach { e ->
-                Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(c.s2).padding(horizontal = 12.dp, vertical = 8.dp),
+                Row(Modifier.fillMaxWidth().clip(xdRound(10.dp)).background(c.s2).padding(horizontal = 12.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(e.displayName ?: e.file, style = XdText.bodySm, color = c.fg, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Text(DateUtils.getRelativeTimeSpanString(e.lastModified).toString() + " · " + Formatter.formatShortFileSize(context, e.bytes),
@@ -277,7 +278,7 @@ private fun SaveOwnerRow(
 @Composable
 private fun CheckBox(checked: Boolean, enabled: Boolean, description: String, onToggle: () -> Unit) {
     val c = Xd.colors
-    val shape = RoundedCornerShape(7.dp)
+    val shape = xdRound(7.dp)
     Box(
         Modifier.size(24.dp).focusRing(shape).clip(shape).background(if (checked) c.acc else c.s3)
             .then(if (!checked) Modifier.border(1.5.dp, c.line2, shape) else Modifier)

@@ -8,3 +8,6 @@
 -keep class xendroid.compose.Emulator { *; }
 -keep class xendroid.compose.Emulator$* { *; }
 -keep class xendroid.hardware.ProcessorInfo { *; }
+-keep class xendroid.emulator.HttpResponse { *; }
+-keep class xendroid.emulator.XLiveHttpBridge { *; }
+-keep class xendroid.emulator.XLiveHttpBridge$* { *; }

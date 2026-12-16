@@ -79,12 +79,23 @@ DEFINE_uint32(
     "and battery for no visible gain.",
     "GPU");
 
+DEFINE_bool(
+    smart_30fps_lock, false,
+    "Smart 30 FPS presentation lock without guest slowdown. Keeps guest "
+    "timebase, vblank, and XMA audio at 100% speed while capping host "
+    "presentation to 30 Hz via presentation skip.",
+    "GPU");
+
 void SetGuestDisplayRefreshCap(bool value) {
   OVERRIDE_bool(guest_display_refresh_cap, value);
 }
 
 void SetFramerateLimit(uint32_t value) {
   OVERRIDE_uint32(framerate_limit, value);
+}
+
+void SetSmart30FpsLock(bool value) {
+  OVERRIDE_bool(smart_30fps_lock, value);
 }
 
 DEFINE_bool(

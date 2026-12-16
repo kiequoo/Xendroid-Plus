@@ -2697,7 +2697,7 @@ bool D3D12CommandProcessor::IssueDraw(xenos::PrimitiveType primitive_type,
                primitive_processing_result.guest_index_base,
                primitive_processing_result.guest_draw_vertex_count *
                    uint32_t(sizeof(uint32_t)))) ||
-          VertexFetchInMemexportRange(regs, *vertex_shader)));
+          VertexFetchInMemexportRange(regs, *vertex_shader, pixel_shader)));
   }
 
   reg::RB_DEPTHCONTROL normalized_depth_control =

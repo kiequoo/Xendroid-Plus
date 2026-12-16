@@ -244,10 +244,13 @@ class SessionRunStoreTest {
     }
 
     @Test fun playTimeIsFormattedForTheLibrary() {
+        assertEquals("0 min", formatPlayTime(0))
+        assertEquals("<1 min", formatPlayTime(1))
         assertEquals("<1 min", formatPlayTime(59_999))
+        assertEquals("1 min", formatPlayTime(60_000))
         assertEquals("42 min", formatPlayTime(42 * 60_000L + 5))
         assertEquals("3 h 05 min", formatPlayTime((3 * 60 + 5) * 60_000L))
-        assertEquals("<1 min", formatPlayTime(-5))
+        assertEquals("0 min", formatPlayTime(-5))
     }
 
     @Test fun recentSortPutsTheLastPlayedFirstAndKeepsTheRestByName() {

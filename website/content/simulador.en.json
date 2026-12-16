@@ -1027,5 +1027,11 @@
  "@proto/screens/sistema.js#upCard|Procurando…": "Checking…",
   "Controle": "Controller",
   "Isto empacota o disco num .zar menor. O .iso original fica intacto até o .zar ser criado e verificado, e você é consultado antes de ele ser apagado. O jogo continua na biblioteca.": "This packs the disc into a smaller .zar. The original .iso stays untouched until the .zar is created and verified, and you are asked before it is deleted. The game stays in the library.",
-  "O .iso fica intacto até o .zar ser criado e verificado": "The .iso stays untouched until the .zar is created and verified"
+  "O .iso fica intacto até o .zar ser criado e verificado": "The .iso stays untouched until the .zar is created and verified",
+  "Padrão": "Default",
+  "Capa": "Cover",
+  "Imagem": "Image",
+  "Apagar": "Delete",
+  "Substituir": "Overwrite",
+  "Exige Android 11 ou mais novo (acesso a todos os arquivos).": "Needs Android 11 or newer (All Files Access)."
 }

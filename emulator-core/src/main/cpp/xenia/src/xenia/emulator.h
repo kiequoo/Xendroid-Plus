@@ -755,8 +755,10 @@ inline std::string FormatFiberCrashSymbolDetails(
 #include "xenia/base/delegate.h"
 #include "xenia/base/exception_handler.h"
 #include "xenia/base/threading.h"
+#include "xenia/kernel/XLiveAPI.h"
 #include "xenia/kernel/kernel_state.h"
 #include "xenia/kernel/util/game_info_database.h"
+#include "xenia/kernel/util/network_adapter_manager_interface.h"
 #include "xenia/kernel/util/xlast.h"
 #include "xenia/memory.h"
 #include "xenia/patcher/patcher.h"
@@ -890,6 +892,12 @@ class Emulator {
   // The 'kernel', tracking all kernel objects and other state.
   // This is effectively the guest operating system.
   kernel::KernelState* kernel_state() const { return kernel_state_.get(); }
+
+  kernel::NetworkAdapterManagerInterface* GetNetworkAdapterManager() {
+    return network_adapter_manager_.get();
+  }
+
+  kernel::XLiveAPI* GetXboxLiveAPI() { return xbox_live_api_.get(); }
 
   patcher::Patcher* patcher() const { return patcher_.get(); }
 
@@ -1267,6 +1275,9 @@ class Emulator {
   std::unique_ptr<patcher::PluginLoader> plugin_loader_;
 
   std::unique_ptr<kernel::KernelState> kernel_state_;
+  std::unique_ptr<kernel::NetworkAdapterManagerInterface>
+      network_adapter_manager_;
+  std::unique_ptr<kernel::XLiveAPI> xbox_live_api_;
 
   kernel::object_ref<kernel::XThread> main_thread_;
   kernel::object_ref<kernel::XHostThread> plugin_loader_thread_;

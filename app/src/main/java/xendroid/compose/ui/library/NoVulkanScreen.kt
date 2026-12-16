@@ -26,6 +26,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import xendroid.compose.ui.design.xdBackdrop
 import xendroid.compose.R
 import xendroid.compose.ui.about.DeviceInfo
 import xendroid.compose.ui.design.LocalXdToast
@@ -48,7 +49,7 @@ fun NoVulkanScreen(onQuit: () -> Unit) {
     val toast = LocalXdToast.current
     val c = Xd.colors
     val checks = remember { FirstRun.deviceChecks(null, Build.SUPPORTED_ABIS.toList(), Build.VERSION.SDK_INT) }
-    Box(Modifier.fillMaxSize().background(c.bg).windowInsetsPadding(WindowInsets.safeDrawing).verticalScroll(rememberScrollState()),
+    Box(Modifier.fillMaxSize().xdBackdrop(c).windowInsetsPadding(WindowInsets.safeDrawing).verticalScroll(rememberScrollState()),
         contentAlignment = Alignment.Center) {
         XdCard(Modifier.widthIn(max = 640.dp).fillMaxWidth().padding(20.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {

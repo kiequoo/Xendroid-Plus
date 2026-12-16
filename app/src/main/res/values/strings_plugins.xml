@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="xd_plugins_title">Plugins &amp; trainers</string>
+    <string name="xd_plugins_count">%1$d/%2$d on</string>
+    <string name="xd_plugins_master_title">Allow plugins</string>
+    <string name="xd_plugins_master_sub">Global setting (General · experimental). Takes effect on next game launch.</string>
+    <string name="xd_plugins_none">No plugins installed for this title.</string>
+    <string name="xd_plugins_missing_file">Missing file: %1$s</string>
+    <string name="xd_plugins_delete">Delete plugin</string>
+    <string name="xd_plugins_import">Import (.zip / .xex)</string>
+    <string name="xd_plugins_import_unsupported">Unsupported file. Pick a .zip or .xex file.</string>
+    <string name="xd_plugins_import_failed">Import failed: %1$s</string>
+</resources>

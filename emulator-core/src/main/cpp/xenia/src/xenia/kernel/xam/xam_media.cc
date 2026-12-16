@@ -82,14 +82,6 @@ static dword_result_t LoadExtraAVCodecs(lpdword_t module_handle_ptr) {
   return X_E_SUCCESS;
 }
 
-dword_result_t XamLoadExtraAVCodecs_entry(lpdword_t module_handle_ptr) {
-  return LoadExtraAVCodecs(module_handle_ptr);
-}
-DECLARE_XAM_EXPORT1(XamLoadExtraAVCodecs, kNone, kStub);
-
-void XamUnloadExtraAVCodecs_entry() {}
-DECLARE_XAM_EXPORT1(XamUnloadExtraAVCodecs, kNone, kStub);
-
 dword_result_t XamLoadExtraAVCodecs2_entry(lpdword_t module_handle_ptr) {
   return LoadExtraAVCodecs(module_handle_ptr);
 }

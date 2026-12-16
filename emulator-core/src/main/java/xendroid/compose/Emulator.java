@@ -194,6 +194,17 @@ public class Emulator extends xendroid.emulator.Emulator{
     public native boolean xsav_has_undo();
     public native XsavInfo xsav_read_metadata(String path);
 
+    // ---- P2P ICE / STUN / UPnP & Netplay status JNI bridge.
+    public native String p2p_nat_probe();
+    public native String p2p_probe_nat_config(String stunServer, String localIpv4);
+    public native String p2p_create_offer_preview(String stunServer, String localAddrsCsv, int portOffset);
+    public native String p2p_create_peer_offer();
+    public native String p2p_accept_peer_offer(String offerInvite);
+    public native boolean p2p_apply_remote_signal(String answerInvite);
+    public native boolean p2p_remove_peer(String peerVirtualIp);
+    public native String p2p_status_json();
+    public native String netplay_status_json();
+
     // ---- Real-path (All Files Access) scan probes: take an ABSOLUTE host path
     // (no Context: no ContentResolver / fd). The core's real-path DiscImageDevice /
     // DiscZarchiveDevice / Extract*Metadata back these. format: 0=ISO, 1=XEX_FOLDER,

@@ -157,9 +157,9 @@ fun LayoutPresetsPanel(
                 }, kind = XdButtonKind.PRIMARY)
             }) {
             Text(if (diff != null) stringResource(if (landscape) R.string.lp_diff_landscape else R.string.lp_diff_portrait, diffText(diff))
-                else stringResource(if (landscape) R.string.lp_no_landscape else R.string.lp_no_portrait), style = XdText.body, color = c.fg)
+                else stringResource(if (landscape) R.string.lp_no_landscape else R.string.lp_no_portrait), style = XdText.body, color = Xd.colors.fg)
             (if (landscape) preset.portrait else preset.landscape)?.let {
-                Text(stringResource(if (landscape) R.string.lp_other_portrait else R.string.lp_other_landscape), style = XdText.body, color = c.fg2)
+                Text(stringResource(if (landscape) R.string.lp_other_portrait else R.string.lp_other_landscape), style = XdText.body, color = Xd.colors.fg2)
             }
         }
     }
