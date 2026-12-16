@@ -314,11 +314,11 @@ static void ExceptionHandlerCallback(int signal_number, siginfo_t* signal_info,
       const uint64_t esr_ec =
           mcontext_esr ? ((mcontext_esr->esr >> 26) & 0b111110) : 0;
       const uintptr_t raw_pc = static_cast<uintptr_t>(mcontext.pc);
-      const uintptr_t untagged_pc = raw_pc & ((UINTPTR_C(1) << 48) - 1);
+      const uintptr_t untagged_pc = raw_pc & ((uintptr_t{1} << 48) - 1);
       const uintptr_t fault_addr = reinterpret_cast<uintptr_t>(
           signal_info ? signal_info->si_addr : nullptr);
       const uintptr_t untagged_fault_addr =
-          fault_addr & ((UINTPTR_C(1) << 48) - 1);
+          fault_addr & ((uintptr_t{1} << 48) - 1);
       // For a Data Abort (EC - ESR_EL1 bits 31:26 - 0b100100 from a lower
       // Exception Level, 0b100101 without a change in the Exception Level),
       // bit 6 is 0 for reading from a memory location, 1 for writing to a
